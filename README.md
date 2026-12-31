@@ -8,7 +8,26 @@ locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
 Version 2.14.0. Clean-room build: own code and assets; no TallyPrime code, data
-or images are used or bundled.
+or images are used or bundled. License: MIT (see `LICENSE`).
+
+## Download
+
+Built files (Linux x64 AppImage and Windows x64 installer) are on the
+[Releases page](https://github.com/minatolun-dotcom/ZledgerCraft/releases).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Committers and reviewers: [minatolun-dotcom](https://github.com/minatolun-dotcom)
+- Approvers: [minatolun-dotcom](https://github.com/minatolun-dotcom)
+- Privacy: This program will not transfer any information to other networked
+  systems unless specifically requested by the user or the person installing or
+  operating it. The app makes no network calls. The update check only opens the
+  https web page set by the owner in the default browser.
+
+The Windows installer is not signed yet. The free SignPath Foundation signing
+setup is in progress; see `docs/CODE_SIGNING.md`.
 
 ## Run
 

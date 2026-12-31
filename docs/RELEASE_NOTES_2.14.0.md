@@ -43,14 +43,18 @@ Release 2.14.0: Trust, encrypted backups and Books Health Check.
   large-book benchmark).
 - `npm run build`: passed.
 - Release binary built with `--features tauri/custom-protocol`.
-- AppImage rebuilt: `ZledgerCraft_2.14.0_amd64.AppImage`,
-  SHA-256 `24e9a83368d5fc4a473a17692be32c56793fef2caa4583e9f8956e10e2cdc94f`.
+- Linux AppImage built on GitHub Actions (job `linux`):
+  `ZledgerCraft_2.14.0_amd64.AppImage`, 82,057,720 bytes,
+  SHA-256 `90967762b76ff4654a81d409c7a08eec47cbb87bd422217119cff92690ed540b`.
+- Windows installer built on GitHub Actions (job `windows`):
+  `ZledgerCraft_2.14.0_x64-setup.exe` (NSIS), 2,979,597 bytes,
+  SHA-256 `3d908c928c113a240ad4e208046c2ecce11421f15b92ed89cbd0df2adedc4666`.
+  The installer is not code-signed. It was not run on a Windows PC yet.
 - Encrypted backup was checked in the real AppImage: create, list, wrong
   passphrase, correct restore, safety copy and database integrity.
 - Stress test results and limits are in `docs/STRESS_TEST_2.14.0.md`.
 
 ## Not in 2.14.0
 
-- No Windows installer. It still needs a Windows build machine.
 - No signed automatic update. The app still opens the owner-set https update
   page.

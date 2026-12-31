@@ -47,8 +47,12 @@ statement import also accept `.xlsx` files.
   showed `Use a .csv or .xlsx file (first sheet).`
 - Picking `ledgers_excel.xlsx` showed the preview: Rows 1, Valid 1, New 1,
   Errors 0, row 2 `Excel Trader`, `Sundry Debtors`, 100.5, `Maharashtra`,
-  `Goods & Services`, 30. Import itself was not clicked in the window; the
-  import rules are covered by the unit test.
+  `Goods & Services`, 30.
+- **Import All** was clicked later in the same window: the modal closed, the
+  Ledgers list showed `Excel Trader | Sundry Debtors | Maharashtra |
+  ₹100.50 Dr`, and the database had ledger 13 with opening balance 10050
+  paise, state Maharashtra, credit days 30 and audit `import` /
+  `1 rows from ledgers_excel.xlsx`.
 
 ## Not in this phase
 

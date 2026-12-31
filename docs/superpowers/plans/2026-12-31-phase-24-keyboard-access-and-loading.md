@@ -37,10 +37,12 @@ not reachable with Tab (U4), and loading states were plain text only (U11).
 
 ## Smoke test (2.19.0 AppImage, 31 December 2026)
 
-- In the AppImage window (915x1048 on this machine; redraw was slow), Tab
-  moved focus through the Gateway menu rows one by one. A dark outline showed
-  on the focused row. Space opened the focused row (the Vouchers menu
-  opened).
+- In the AppImage window (915x1048 on this machine: the desktop tiles the
+  app in the same column as the terminal; redraw was slow), Tab moved focus
+  through the Gateway menu rows one by one. A dark outline showed on the
+  focused row. Space opened the focused row (the Vouchers menu opened). A
+  window at the 1280x820 default size was not viewed; the desktop tiling
+  ignores the app's window size requests.
 - The app start screen showed `Loading ZledgerCraft...` with the small
   moving ring before the Sign In screen.
 

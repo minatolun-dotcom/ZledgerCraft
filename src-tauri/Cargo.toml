@@ -1,0 +1,27 @@
+[package]
+name = "zledgercraft"
+version = "2.14.0"
+description = "ZledgerCraft - Tally-style accounting and inventory"
+authors = ["ZledgerCraft"]
+edition = "2021"
+
+[lib]
+name = "zledgercraft_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+sha2 = "0.10"
+ring = "0.17"
+
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16
+strip = true

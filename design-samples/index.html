@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZledgerCraft — Five design directions</title>
+<style>
+:root {
+  --paper: #ece6d9;
+  --card: #faf7ef;
+  --ink: #1f2a24;
+  --ink-soft: #5c665e;
+  --line: #c8c0ae;
+  --accent: #9a3b24;
+  --pine: #1b3a2f;
+  --radius: 4px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow-x: clip; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Adwaita Sans", Cantarell, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+a { color: inherit; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 42px 28px 50px; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 28px; border-bottom: 1px solid var(--ink); padding-bottom: 20px; margin-bottom: 26px; }
+.top h1 { font-family: Georgia, "Liberation Serif", serif; font-weight: 400; font-size: 46px; line-height: 1.02; margin: 0; letter-spacing: -0.6px; }
+.top p { margin: 10px 0 0; max-width: 620px; color: var(--ink-soft); font-size: 14px; }
+.top-note { text-align: right; font-family: Georgia, "Liberation Serif", serif; font-size: 14px; color: var(--ink-soft); white-space: nowrap; }
+.top-note b { display: block; color: var(--ink); font-weight: 400; font-size: 17px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+.card.wide { grid-column: 1 / -1; }
+.shot { display: block; border-bottom: 1px solid var(--line); background: #ddd; overflow: hidden; }
+.shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+.card-body { padding: 16px 18px 17px; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; }
+.num { font-family: Georgia, "Liberation Serif", serif; font-size: 21px; color: var(--accent); line-height: 1.1; }
+.title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h2 { font-family: Georgia, "Liberation Serif", serif; font-weight: 400; font-size: 25px; line-height: 1.1; margin: 0; }
+.tags { font-size: 11.5px; color: var(--ink-soft); }
+.desc { margin: 6px 0 10px; font-size: 13px; color: #39433c; max-width: 58ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--ink-soft); padding-top: 10px; border-top: 1px solid var(--line); }
+.meta b { color: var(--ink); font-weight: 600; }
+.swatches { display: inline-flex; gap: 4px; vertical-align: middle; margin-right: 4px; }
+.swatches i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.18); display: inline-block; }
+.links { margin-top: 12px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+.links a { color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(154, 59, 36, 0.4); }
+.links a:hover { border-bottom-color: var(--accent); }
+.pick { font-size: 11.5px; background: var(--pine); color: #f4f0e4; padding: 2px 7px; border-radius: 2px; }
+.foot { margin-top: 30px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; color: var(--ink-soft); font-size: 12px; }
+.foot b { color: var(--ink); font-weight: 600; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .top { flex-direction: column; align-items: flex-start; } .top-note { text-align: left; } .top h1 { font-size: 36px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Five ways to keep the books</h1>
+      <p>Design directions for ZledgerCraft 1.8. Each one is a complete screen with the same books for Acme Traders, FY 2026-27. Pick one direction, or mix parts from two.</p>
+    </div>
+    <div class="top-note">
+      <b>ZledgerCraft · UI redesign</b>
+      Prepared 29 December 2026
+    </div>
+  </header>
+
+  <div class="grid">
+    <article class="card wide">
+      <a class="shot" href="01-khata-press.html"><img src="screens/01-khata-press.png" alt="Khata Press design — trial balance on a warm ruled ledger page"></a>
+      <div class="card-body">
+        <div class="num">01</div>
+        <div>
+          <div class="title-row">
+            <h2>Khata Press</h2>
+            <span class="tags">Early recommendation</span>
+          </div>
+          <p class="desc">Built from the Indian accounting book itself: ivory paper, oxblood rules, bottle-green ink, brass index tabs and a rotated "Balanced" rubber stamp. It feels like a trusted ledger you would keep on the shelf.</p>
+          <div class="meta">
+            <span><span class="swatches"><i style="background:#f2ead8"></i><i style="background:#7a2323"></i><i style="background:#1e4433"></i><i style="background:#b08d46"></i></span> Ivory, oxblood, bottle green, brass</span>
+            <span><b>Type</b> Georgia + Cantarell</span>
+            <span><b>Signature</b> Ruled ledger with margin and stamp</span>
+            <span><b>Best for</b> Traders, accountants and first-time users</span>
+          </div>
+          <div class="links"><a href="01-khata-press.html">Open full mockup</a><a href="screens/01-khata-press.png">Open screenshot</a></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="02-night-audit.html"><img src="screens/02-night-audit.png" alt="Night Audit design — dark control desk with balance beam"></a>
+      <div class="card-body">
+        <div class="num">02</div>
+        <div>
+          <div class="title-row"><h2>Night Audit</h2><span class="tags">Dark desk</span></div>
+          <p class="desc">A late-night control room: graphite surfaces, amber figures, mint status and one thin icon rail. The balance beam sits level in the centre, so "debit equals credit" is the first thing your eye reads.</p>
+          <div class="meta">
+            <span><span class="swatches"><i style="background:#141a1d"></i><i style="background:#ebb04a"></i><i style="background:#8fcbb3"></i><i style="background:#2a3135"></i></span> Graphite, amber, mint</span>
+            <span><b>Type</b> Maplet Mono + Cantarell</span>
+            <span><b>Signature</b> Balance beam fulcrum</span>
+            <span><b>Best for</b> Long data-heavy sessions</span>
+          </div>
+          <div class="links"><a href="02-night-audit.html">Open full mockup</a><a href="screens/02-night-audit.png">Open screenshot</a></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="03-cedar-ink.html"><img src="screens/03-cedar-ink.png" alt="Cedar and Ink design — calm pine sidebar, limestone page and seal"></a>
+      <div class="card-body">
+        <div class="num">03</div>
+        <div>
+          <div class="title-row"><h2>Cedar &amp; Ink</h2><span class="tags">Calm studio</span></div>
+          <p class="desc">A quiet, well-made desk: pale limestone paper, a deep pine sidebar with a stitched edge, terracotta links and a circular seal that says the books agree. More air, larger serif headings, fewer lines.</p>
+          <div class="meta">
+            <span><span class="swatches"><i style="background:#f1eee4"></i><i style="background:#1b3a2f"></i><i style="background:#bc5839"></i><i style="background:#8fa394"></i></span> Limestone, pine, terracotta</span>
+            <span><b>Type</b> Georgia + Cantarell</span>
+            <span><b>Signature</b> "Books in order" seal</span>
+            <span><b>Best for</b> Modern small firms and studios</span>
+          </div>
+          <div class="links"><a href="03-cedar-ink.html">Open full mockup</a><a href="screens/03-cedar-ink.png">Open screenshot</a></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card wide">
+      <a class="shot" href="04-bazaar-bold.html"><img src="screens/04-bazaar-bold.png" alt="Bazaar Bold design — marigold and peacock block-print screen"></a>
+      <div class="card-body">
+        <div class="num">04</div>
+        <div>
+                      <div class="title-row"><h2>Bazaar Bold</h2><span class="pick">Chosen and locked</span></div>
+          <p class="desc">A shop sign on a busy street: marigold, peacock teal and cream, chunky folder tabs, cut-corner panels and an oversized sales figure. Fast-entry buttons sit up front, large and confident.</p>
+          <div class="meta">
+            <span><span class="swatches"><i style="background:#f7efdc"></i><i style="background:#0e4b4b"></i><i style="background:#f0b21e"></i><i style="background:#d2492b"></i></span> Cream, peacock, marigold, vermilion</span>
+            <span><b>Type</b> Georgia + Adwaita Sans</span>
+            <span><b>Signature</b> Block-print strip and cut corners</span>
+            <span><b>Best for</b> Retail counters and owners who want energy</span>
+          </div>
+          <div class="links"><a href="04-bazaar-bold.html">Open full mockup</a><a href="screens/04-bazaar-bold.png">Open screenshot</a></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card wide">
+      <a class="shot" href="05-drafting-table.html"><img src="screens/05-drafting-table.png" alt="Drafting Table design — paper sheet with ruler, title block and quick voucher form"></a>
+      <div class="card-body">
+        <div class="num">05</div>
+        <div>
+          <div class="title-row"><h2>Drafting Table</h2><span class="tags">Working drawing</span></div>
+          <p class="desc">Books treated as a working drawing: a pale gridded board, a crisp sheet with a ruler edge, cobalt dimension lines that measure debit against credit, a title block in the corner and a quick-entry form.</p>
+          <div class="meta">
+            <span><span class="swatches"><i style="background:#e5ebea"></i><i style="background:#182b37"></i><i style="background:#2358b8"></i><i style="background:#c6512c"></i></span> Cool paper, ink, cobalt, rust</span>
+            <span><b>Type</b> Cantarell + Maple Mono</span>
+            <span><b>Signature</b> Dimension line and title block</span>
+            <span><b>Best for</b> Engineering, manufacturing and detail-first users</span>
+          </div>
+          <div class="links"><a href="05-drafting-table.html">Open full mockup</a><a href="screens/05-drafting-table.png">Open screenshot</a></div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <footer class="foot">
+    <span><b>Status:</b> standalone design mockups only. No app code changed yet.</span>
+    <span>All screens use 1440×900, same sample data, keyboard-first layout. Open any HTML file directly in a browser.</span>
+  </footer>
+</div>
+</body>
+</html>

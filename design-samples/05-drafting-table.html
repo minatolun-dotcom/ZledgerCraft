@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZledgerCraft — Drafting Table</title>
+<style>
+:root {
+  --board: #e5ebea;
+  --sheet: #fbfdfc;
+  --ink: #182b37;
+  --ink-soft: #50656d;
+  --muted: #7d9096;
+  --cobalt: #2358b8;
+  --cobalt-dark: #18418d;
+  --rust: #c6512c;
+  --line: #c2ced0;
+  --line-soft: #dde5e6;
+  --grid: rgba(35, 88, 184, 0.055);
+  --radius: 2px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow-x: clip; overflow-y: clip; }
+body {
+  background-color: var(--board);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink);
+  font-family: Cantarell, "Adwaita Sans", Arial, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 1px; }
+.mono { font-family: "Maple Mono", "Cascadia Code", monospace; }
+.app { height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  height: 46px;
+  flex-shrink: 0;
+  background: #f4f8f7;
+  border-bottom: 1px solid var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 18px;
+}
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand-mark {
+  width: 24px; height: 24px;
+  border: 1.5px solid var(--ink);
+  display: grid; place-items: center;
+  font-family: "Maple Mono", monospace;
+  font-weight: 700;
+  font-size: 13px;
+  background: var(--ink);
+  color: var(--sheet);
+}
+.brand-name { font-weight: 700; font-size: 15px; letter-spacing: 0.1px; }
+.crumb { color: var(--ink-soft); font-size: 12px; padding-left: 14px; border-left: 1px solid var(--line); }
+.crumb b { color: var(--ink); font-weight: 600; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--ink-soft); }
+.balanced { display: inline-flex; align-items: center; gap: 6px; color: var(--cobalt-dark); font-weight: 600; }
+.balanced svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+.date { font-family: "Maple Mono", monospace; font-size: 11.5px; }
+.workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr); }
+.toolrail {
+  background: #f2f7f6;
+  border-right: 1px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+  gap: 6px;
+}
+.tool {
+  width: 44px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 0 4px;
+  color: var(--ink-soft);
+  font-family: "Maple Mono", monospace;
+  font-size: 9px;
+  line-height: 1;
+}
+.tool svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tool:hover { color: var(--ink); border-color: var(--line); background: var(--sheet); }
+.tool.active { background: var(--rust); color: var(--sheet); border-color: var(--ink); }
+.tool-spacer { flex: 1; }
+.canvas { padding: 16px 22px 18px 24px; min-width: 0; min-height: 0; display: flex; }
+.sheet {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--sheet);
+  border: 1px solid var(--ink);
+  box-shadow: 5px 6px 0 rgba(24, 43, 55, 0.13);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sheet::before, .sheet::after {
+  content: "";
+  position: absolute;
+  width: 14px; height: 14px;
+  border-color: var(--ink);
+  border-style: solid;
+  pointer-events: none;
+  z-index: 2;
+}
+.sheet::before { top: 6px; left: 6px; border-width: 1px 0 0 1px; }
+.sheet::after { bottom: 6px; right: 6px; border-width: 0 1px 1px 0; }
+.ruler-top {
+  height: 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+  background-image: repeating-linear-gradient(90deg, var(--ink-soft) 0 1px, transparent 1px 10px);
+  background-size: 100% 6px;
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  opacity: 0.7;
+}
+.sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 22px 12px 26px; }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 10px; border-bottom: 1.5px solid var(--ink); }
+.sheet-path { font-family: "Maple Mono", monospace; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+h1 { font-size: 25px; line-height: 1.05; margin: 0; letter-spacing: -0.2px; font-weight: 700; }
+.sheet-sub { color: var(--ink-soft); font-size: 12px; margin: 3px 0 0; }
+.head-actions { display: flex; gap: 7px; align-items: center; padding-top: 4px; }
+.btn {
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-size: 12px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.btn:hover { background: #eef4f6; }
+.btn.primary { background: var(--cobalt); border-color: var(--cobalt-dark); color: var(--sheet); }
+.btn.primary:hover { background: var(--cobalt-dark); }
+kbd { font-family: "Maple Mono", monospace; font-size: 10px; border: 1px solid currentColor; border-radius: 2px; padding: 1px 4px; line-height: 1.1; opacity: 0.8; }
+.summary-line { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 0; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.sum { padding: 8px 14px 8px 0; }
+.sum + .sum { border-left: 1px solid var(--line-soft); padding-left: 14px; }
+.sum-label { color: var(--ink-soft); font-family: "Maple Mono", monospace; font-size: 10px; }
+.sum-value { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.sum:first-child .sum-value { color: var(--cobalt-dark); }
+.main-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(240px, 0.72fr); gap: 22px; padding-top: 4px; }
+.left { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.table-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
+.table-label h2 { font-size: 12px; margin: 0; font-weight: 600; }
+.table-label span { font-family: "Maple Mono", monospace; font-size: 10px; color: var(--muted); }
+.dim-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 8px; flex: 1; min-height: 0; }
+table.ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.ledger th { text-align: left; font-family: "Maple Mono", monospace; font-size: 9.5px; font-weight: 500; color: var(--ink-soft); padding: 4px 6px 5px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+table.ledger td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--line-soft); vertical-align: baseline; }
+table.ledger tr:hover td { background: #f0f6fc; }
+table.ledger tr.active td { background: #fbece5; }
+table.ledger tr.active td:first-child { box-shadow: inset 2px 0 0 var(--rust); padding-left: 6px; }
+table.ledger .num { text-align: right; font-family: "Maple Mono", monospace; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.ledger .particulars { font-weight: 500; }
+table.ledger tr.total td { border-top: 1.5px solid var(--ink); border-bottom: 2px double var(--ink); font-weight: 700; padding-top: 6px; }
+table.ledger tr.total .num { font-weight: 700; }
+table.ledger tr.total td.particulars { font-weight: 700; }
+.dimension {
+  border-left: 1px solid var(--cobalt);
+  border-top: 1px solid var(--cobalt);
+  border-bottom: 1px solid var(--cobalt);
+  position: relative;
+  margin: 18px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dimension::before, .dimension::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  width: 8px;
+  height: 1px;
+  background: var(--cobalt);
+}
+.dimension::before { top: -1px; }
+.dimension::after { bottom: -1px; }
+.dimension span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-family: "Maple Mono", monospace;
+  font-size: 9.5px;
+  color: var(--cobalt-dark);
+  white-space: nowrap;
+  padding: 0 5px;
+  background: var(--sheet);
+}
+.hint-row { display: flex; flex-wrap: wrap; gap: 12px; font-size: 10.5px; color: var(--ink-soft); padding-top: 2px; }
+.hint-row span { display: inline-flex; align-items: center; gap: 4px; }
+.hint-row kbd { border-color: var(--line); color: var(--ink); }
+.entry-panel { border-left: 1px solid var(--line); padding-left: 18px; display: flex; flex-direction: column; min-width: 0; }
+.entry-panel h2 { font-size: 12px; margin: 0 0 2px; font-weight: 600; }
+.entry-panel .note { color: var(--muted); font-size: 10.5px; margin: 0 0 8px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.field.full { grid-column: 1 / -1; }
+.field label { font-family: "Maple Mono", monospace; font-size: 9.5px; color: var(--ink-soft); }
+.field input, .field select, .field textarea {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 12px;
+  border-radius: 0;
+}
+.field select { padding-left: 0; }
+.field textarea { resize: none; min-height: 34px; }
+.field input:focus, .field select:focus, .field textarea:focus { border-bottom-color: var(--cobalt); background: #f2f7fd; outline: none; }
+.balance-strip {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  background: #f5f9f8;
+  padding: 6px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: "Maple Mono", monospace;
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+.balance-strip b { color: var(--cobalt-dark); font-weight: 600; }
+.entry-actions { display: flex; gap: 7px; margin-top: 9px; align-items: center; }
+.entry-actions .btn.primary { flex: 1; justify-content: space-between; }
+.entry-actions .btn { font-size: 11.5px; padding: 6px 8px; }
+.title-block {
+  margin-top: auto;
+  align-self: flex-end;
+  display: grid;
+      width: 452px;
+      grid-template-columns: 1.05fr 0.68fr 1fr 1fr;
+      border: 1px solid var(--ink);
+  background: var(--sheet);
+  font-size: 9.5px;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.tb-cell { padding: 4px 7px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+.tb-cell:nth-child(4n) { border-right: 0; }
+.tb-cell:nth-last-child(-n+4) { border-bottom: 0; }
+.tb-cell span { display: block; font-family: "Maple Mono", monospace; font-size: 8px; color: var(--muted); text-transform: none; }
+.tb-cell b { font-family: "Maple Mono", monospace; font-size: 9.5px; font-weight: 500; color: var(--ink); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-cell.check b { color: var(--cobalt-dark); }
+.sheet-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding-top: 8px; flex-shrink: 0; }
+.foot-note { color: var(--muted); font-family: "Maple Mono", monospace; font-size: 9.5px; max-width: 360px; line-height: 1.35; }
+@media (max-width: 1120px) {
+  .main-grid { grid-template-columns: 1fr; }
+  .entry-panel { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">Z</div>
+      <div class="brand-name">ZledgerCraft</div>
+    </div>
+    <div class="crumb">Books / <b>Acme Traders</b> / FY 2026-27 / Trial balance</div>
+    <div class="top-right">
+      <div class="balanced">
+        <svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg>
+        Books balanced
+      </div>
+      <div class="date">29-12-2026</div>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="toolrail" aria-label="Tools">
+      <button class="tool active" title="New sales">
+        <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg>
+        F8
+      </button>
+      <button class="tool" title="Purchase">
+        <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 10h16M9 5v14"/></svg>
+        F9
+      </button>
+      <button class="tool" title="Receipt">
+        <svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+        F6
+      </button>
+      <button class="tool" title="Payment">
+        <svg viewBox="0 0 24 24"><path d="M12 20V8M7 13l5-5 5 5"/><path d="M4 4h16"/></svg>
+        F5
+      </button>
+      <button class="tool" title="Journal">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
+        F7
+      </button>
+      <div class="tool-spacer"></div>
+      <button class="tool" title="Reports">
+        <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        RPT
+      </button>
+      <button class="tool" title="Backup">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+        BKP
+      </button>
+    </aside>
+    <div class="canvas">
+      <div class="sheet">
+        <div class="ruler-top" aria-hidden="true"></div>
+        <div class="sheet-body">
+          <div class="sheet-head">
+            <div>
+              <div class="sheet-path">ZG / 04 / TRIAL BALANCE / 29-12-2026</div>
+              <h1>Trial balance</h1>
+              <p class="sheet-sub">All ledgers as on 29 December 2026. Debit and credit agree.</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn">Print</button>
+              <button class="btn primary">New voucher <kbd>F8</kbd></button>
+            </div>
+          </div>
+
+          <div class="summary-line">
+            <div class="sum">
+              <div class="sum-label">Cash and bank</div>
+              <div class="sum-value">₹2,67,140</div>
+            </div>
+            <div class="sum">
+              <div class="sum-label">Receivables</div>
+              <div class="sum-value">₹1,48,900</div>
+            </div>
+            <div class="sum">
+              <div class="sum-label">GST payable</div>
+              <div class="sum-value">₹42,610</div>
+            </div>
+          </div>
+
+          <div class="main-grid">
+            <div class="left">
+              <div class="table-label">
+                <h2>Ledger balances</h2>
+                <span>Amounts in INR · 11 ledgers</span>
+              </div>
+              <div class="dim-wrap">
+                <div>
+                  <table class="ledger">
+                    <thead>
+                      <tr>
+                        <th style="width:46%">Particulars</th>
+                        <th class="num" style="width:27%">Debit</th>
+                        <th class="num" style="width:27%">Credit</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr class="active"><td class="particulars">Cash and bank</td><td class="num">2,67,140.00</td><td></td></tr>
+                      <tr><td class="particulars">Sundry debtors</td><td class="num">1,48,900.00</td><td></td></tr>
+                      <tr><td class="particulars">Stock in hand</td><td class="num">86,000.00</td><td></td></tr>
+                      <tr><td class="particulars">Fixed assets</td><td class="num">3,20,000.00</td><td></td></tr>
+                      <tr><td class="particulars">Purchases</td><td class="num">3,18,750.00</td><td></td></tr>
+                      <tr><td class="particulars">Direct expenses</td><td class="num">42,000.00</td><td></td></tr>
+                      <tr><td class="particulars">Capital account</td><td></td><td class="num">1,60,000.00</td></tr>
+                      <tr><td class="particulars">Loans (liability)</td><td></td><td class="num">1,00,000.00</td></tr>
+                      <tr><td class="particulars">Sundry creditors</td><td></td><td class="num">1,16,500.00</td></tr>
+                      <tr><td class="particulars">Sales accounts</td><td></td><td class="num">7,63,680.00</td></tr>
+                      <tr><td class="particulars">GST payable</td><td></td><td class="num">42,610.00</td></tr>
+                      <tr class="total"><td class="particulars">Total</td><td class="num">11,82,790.00</td><td class="num">11,82,790.00</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="dimension" title="Total debit equals total credit">
+                  <span>11,82,790 · balanced</span>
+                </div>
+              </div>
+              <div class="hint-row">
+                <span><kbd>↑↓</kbd> Move</span>
+                <span><kbd>Enter</kbd> Open ledger</span>
+                <span><kbd>Esc</kbd> Back</span>
+                <span><kbd>X</kbd> Export CSV</span>
+              </div>
+            </div>
+
+            <section class="entry-panel" aria-label="Quick voucher">
+              <h2>Quick voucher</h2>
+              <p class="note">Sales · draft 04 · Ctrl S to save</p>
+              <div class="form-grid">
+                <div class="field">
+                  <label>Voucher type</label>
+                  <select><option>Sales</option><option>Purchase</option><option>Receipt</option><option>Payment</option><option>Journal</option></select>
+                </div>
+                <div class="field">
+                  <label>Date</label>
+                  <input value="29-12-2026">
+                </div>
+                <div class="field full">
+                  <label>Party ledger</label>
+                  <input value="Kirti Hardware">
+                </div>
+                <div class="field full">
+                  <label>Sales ledger</label>
+                  <input value="Sales accounts">
+                </div>
+                <div class="field">
+                  <label>Amount</label>
+                  <input value="1,24,850.00">
+                </div>
+                <div class="field">
+                  <label>GST</label>
+                  <select><option>CGST 6% + SGST 6%</option><option>IGST 12%</option></select>
+                </div>
+                <div class="field full">
+                  <label>Narration</label>
+                  <textarea>Invoice INV-1042 · hardware supply</textarea>
+                </div>
+              </div>
+              <div class="balance-strip">
+                <span>Debit <b>₹1,24,850.00</b></span>
+                <span>Credit <b>₹1,24,850.00</b></span>
+              </div>
+              <div class="entry-actions">
+                <button class="btn">Clear <kbd>Esc</kbd></button>
+                <button class="btn primary">Post voucher <kbd>F8</kbd></button>
+              </div>
+            </section>
+          </div>
+
+          <div class="sheet-foot">
+            <div class="foot-note">Every write adds an audit row. Amounts in paise, shown in rupees.</div>
+            <div class="title-block" aria-label="Drawing title block">
+              <div class="tb-cell"><span>Project</span><b>Acme Traders</b></div>
+              <div class="tb-cell"><span>Drawing</span><b>ZG-04</b></div>
+              <div class="tb-cell"><span>Sheet</span><b>Trial balance</b></div>
+              <div class="tb-cell"><span>Date</span><b>29-12-2026</b></div>
+              <div class="tb-cell"><span>Scale</span><b>1:1</b></div>
+              <div class="tb-cell"><span>Period</span><b>FY 2026-27</b></div>
+              <div class="tb-cell"><span>Prepared</span><b>Admin</b></div>
+              <div class="tb-cell check"><span>Checked</span><b>Balanced</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

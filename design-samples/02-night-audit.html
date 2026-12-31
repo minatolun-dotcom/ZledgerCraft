@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZledgerCraft — Night Audit</title>
+<style>
+:root {
+  --bg: #101316;
+  --panel: #171c20;
+  --raised: #1d2328;
+  --raised-hi: #242c31;
+  --line: rgba(235, 231, 220, 0.09);
+  --line-strong: rgba(235, 231, 220, 0.17);
+  --text: #ece8dd;
+  --text-soft: #a7abad;
+  --muted: #747c81;
+  --amber: #e5a43c;
+  --amber-soft: rgba(229, 164, 60, 0.14);
+  --mint: #7dbf9a;
+  --red: #d7806e;
+  --radius: 6px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow-x: clip; overflow-y: clip; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Adwaita Sans", Cantarell, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.mono { font-family: "Maple Mono", "Cascadia Code", "JetBrains Mono", monospace; }
+.app { display: grid; grid-template-columns: 64px minmax(0, 1fr); height: 100vh; }
+.rail {
+  background: #0c0f11;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0;
+  gap: 6px;
+}
+.logo {
+  width: 36px; height: 36px;
+  border: 1.5px solid var(--amber);
+  color: var(--amber);
+  display: grid; place-items: center;
+  font-family: "Maple Mono", monospace;
+  font-size: 18px;
+  border-radius: 4px;
+  margin-bottom: 14px;
+}
+.rail-btn {
+  width: 40px; height: 40px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: grid; place-items: center;
+}
+.rail-btn:hover { color: var(--text); background: var(--panel); }
+.rail-btn.active {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border-color: rgba(229, 164, 60, 0.28);
+}
+.rail-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rail-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar {
+  height: 54px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 22px;
+  flex-shrink: 0;
+}
+.company { display: flex; align-items: center; gap: 10px; }
+.company-mark { width: 24px; height: 24px; background: var(--amber); color: #14181b; display: grid; place-items: center; font-family: "Maple Mono", monospace; font-size: 13px; font-weight: 700; border-radius: 3px; }
+.company-name { font-weight: 600; font-size: 14px; }
+.period {
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  border-radius: 4px;
+  padding: 4px 9px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.search {
+  margin-left: 4px;
+  flex: 1;
+  max-width: 380px;
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 4px;
+  padding: 5px 9px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.search span:last-child { margin-left: auto; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+.balance-state { display: inline-flex; align-items: center; gap: 7px; color: var(--mint); font-size: 12.5px; }
+.balance-state svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+.date { color: var(--text-soft); font-size: 12.5px; }
+.content { flex: 1; overflow: hidden; padding: 22px 26px 0; display: flex; flex-direction: column; min-height: 0; }
+.heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+h1 { font-size: 27px; line-height: 1.1; margin: 0; font-weight: 600; letter-spacing: -0.2px; }
+.sub { color: var(--text-soft); font-size: 12.5px; margin: 4px 0 0; }
+.heading-actions { display: flex; gap: 8px; align-items: center; }
+.btn {
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  border-radius: 4px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.btn:hover { background: var(--raised-hi); }
+.btn.primary { background: var(--amber); border-color: var(--amber); color: #17130c; font-weight: 600; }
+.btn.primary:hover { background: #f0b651; }
+kbd {
+  font-family: "Maple Mono", monospace;
+  font-size: 10.5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 1px 4px;
+  line-height: 1.15;
+  opacity: 0.78;
+}
+.beam {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 18px 12px;
+  margin-bottom: 14px;
+  position: relative;
+  overflow: hidden;
+}
+.beam-label { color: var(--muted); font-size: 11.5px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.beam-label .mono { color: var(--text-soft); font-size: 11px; }
+.beam-scale { display: grid; grid-template-columns: 1fr 94px 1fr; align-items: center; gap: 8px; }
+.beam-side { display: flex; align-items: baseline; gap: 12px; }
+.beam-side.right { justify-content: flex-end; }
+.beam-side .tag { color: var(--text-soft); font-size: 12px; }
+.beam-side .figure {
+  font-family: "Maple Mono", monospace;
+  font-size: 27px;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+.beam-side.left .figure { color: var(--amber); }
+.beam-side.right .figure { color: var(--text); }
+.fulcrum { position: relative; height: 44px; display: grid; place-items: center; }
+.beam-line { position: absolute; left: 0; right: 0; top: 17px; height: 1px; background: var(--line-strong); }
+.fulcrum svg { width: 76px; height: 44px; stroke: var(--text-soft); fill: none; stroke-width: 1.2; position: relative; }
+.fulcrum .tick { position: absolute; top: 12px; width: 1px; height: 10px; background: var(--amber); }
+.fulcrum .tick.left { left: 39px; }
+.fulcrum .tick.right { right: 39px; }
+.balance-caption { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.9fr); gap: 14px; flex: 1; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.panel-title { font-size: 13px; font-weight: 600; }
+.panel-meta { color: var(--muted); font-size: 11.5px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+thead th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11.5px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+tbody td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: rgba(255,255,255,0.02); }
+tbody tr.active td { background: var(--amber-soft); }
+tbody tr.active td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+td.num, th.num { text-align: right; font-family: "Maple Mono", monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vno { font-family: "Maple Mono", monospace; color: var(--text-soft); font-size: 11.5px; }
+.type-pill { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--text-soft); font-size: 11px; }
+.amt-dr { color: var(--amber); }
+.amt-cr { color: var(--text-soft); }
+.side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.gateway-list { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 1px; }
+.gateway-item { display: flex; align-items: center; gap: 9px; padding: 6px 6px; border-radius: 4px; color: var(--text-soft); font-size: 12.5px; border: 0; background: transparent; text-align: left; }
+.gateway-item:hover { background: var(--raised); color: var(--text); }
+.gateway-item .key { min-width: 29px; text-align: center; font-family: "Maple Mono", monospace; font-size: 10.5px; border: 1px solid var(--line-strong); border-radius: 3px; padding: 1px 4px; color: var(--text); background: var(--raised); }
+.gateway-item .desc { margin-left: auto; color: var(--muted); font-size: 11px; }
+.numbers { padding: 12px 14px 14px; }
+.num-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.num-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.num-label { color: var(--text-soft); font-size: 12px; }
+.num-value { font-family: "Maple Mono", monospace; font-size: 13px; font-variant-numeric: tabular-nums; }
+.num-row.big .num-value { font-size: 21px; color: var(--amber); }
+.status-line { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; margin-top: auto; }
+.status-line svg { width: 14px; height: 14px; stroke: var(--mint); fill: none; stroke-width: 1.7; }
+.footbar { height: 38px; border-top: 1px solid var(--line); margin: 14px -26px 0; padding: 0 24px; display: flex; align-items: center; gap: 20px; color: var(--muted); font-size: 11.5px; flex-shrink: 0; }
+.footbar .hint { display: inline-flex; align-items: center; gap: 6px; }
+.footbar .right { margin-left: auto; }
+@media (max-width: 1120px) {
+  .grid { grid-template-columns: 1fr; }
+  .side { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail" aria-label="Sections">
+    <div class="logo">Z</div>
+    <button class="rail-btn active" title="Day book" aria-label="Day book">
+      <svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M9 8h6M9 11h4"/></svg>
+    </button>
+    <button class="rail-btn" title="Reports" aria-label="Reports">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    </button>
+    <button class="rail-btn" title="Vouchers" aria-label="Vouchers">
+      <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+    </button>
+    <button class="rail-btn" title="Payroll" aria-label="Payroll">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
+    </button>
+    <button class="rail-btn" title="Masters" aria-label="Masters">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
+    </button>
+    <div class="rail-bottom">
+      <button class="rail-btn" title="Backup and data" aria-label="Backup and data">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+      </button>
+      <button class="rail-btn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
+      </button>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="company">
+        <div class="company-mark">Z</div>
+        <div class="company-name">Acme Traders</div>
+        <div class="period mono">FY 2026-27</div>
+      </div>
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <span>Find a voucher, ledger or report</span>
+        <kbd>/</kbd>
+      </div>
+      <div class="top-right">
+        <div class="balance-state">
+          <svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg>
+          Books balanced
+        </div>
+        <div class="date">29 Dec 2026</div>
+      </div>
+    </header>
+    <main class="content">
+      <div class="heading-row">
+        <div>
+          <h1>Day book</h1>
+          <p class="sub">All vouchers for 29 December 2026, newest first.</p>
+        </div>
+        <div class="heading-actions">
+          <button class="btn">Print day book</button>
+          <button class="btn primary">New voucher <kbd>F8</kbd></button>
+        </div>
+      </div>
+
+      <section class="beam" aria-label="Debit and credit balance">
+        <div class="beam-label">
+          <span>Today's ledger balance</span>
+          <span class="mono">05 vouchers · 29 Dec 2026</span>
+        </div>
+        <div class="beam-scale">
+          <div class="beam-side left">
+            <span class="tag">Debit total</span>
+            <span class="figure">₹2,90,900</span>
+          </div>
+          <div class="fulcrum" aria-hidden="true">
+            <div class="beam-line"></div>
+            <span class="tick left"></span>
+            <span class="tick right"></span>
+            <svg viewBox="0 0 76 44"><path d="M6 15h64"/><path d="M38 15v12"/><path d="M27 36h22l-11-9Z"/><path d="M27 39h22"/></svg>
+          </div>
+          <div class="beam-side right">
+            <span class="figure">₹2,90,900</span>
+            <span class="tag">Credit total</span>
+          </div>
+        </div>
+        <div class="balance-caption">The beam sits level. Every voucher posted today has equal debit and credit.</div>
+      </section>
+
+      <div class="grid">
+        <section class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Vouchers</div>
+            <div class="panel-meta">Day book · 5 entries</div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Voucher</th><th>Particulars</th><th>Type</th><th class="num">Amount</th><th>Dr / Cr</th></tr>
+            </thead>
+            <tbody>
+              <tr class="active">
+                <td class="vno">INV-1042</td>
+                <td>Kirti Hardware</td>
+                <td><span class="type-pill">Sales</span></td>
+                <td class="num amt-dr">₹1,24,850</td>
+                <td>Dr</td>
+              </tr>
+              <tr>
+                <td class="vno">PAY-318</td>
+                <td>Shree Transport</td>
+                <td><span class="type-pill">Payment</span></td>
+                <td class="num amt-cr">₹18,400</td>
+                <td>Cr</td>
+              </tr>
+              <tr>
+                <td class="vno">RCP-207</td>
+                <td>Mehta Electricals</td>
+                <td><span class="type-pill">Receipt</span></td>
+                <td class="num amt-dr">₹76,000</td>
+                <td>Dr</td>
+              </tr>
+              <tr>
+                <td class="vno">PUR-096</td>
+                <td>Godavari Steel</td>
+                <td><span class="type-pill">Purchase</span></td>
+                <td class="num amt-dr">₹62,400</td>
+                <td>Dr</td>
+              </tr>
+              <tr>
+                <td class="vno">CN-014</td>
+                <td>Narmada Builders</td>
+                <td><span class="type-pill">Credit note</span></td>
+                <td class="num amt-cr">₹9,250</td>
+                <td>Cr</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="status-line">
+            <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4.4 3.4 7.4 8 8 4.6-.6 8-3.6 8-8V7l-8-4Z"/><path d="m8.5 12 2.4 2.4 4.6-5"/></svg>
+            Audit trail is on. Last action: Sales INV-1042 created at 11:42.
+          </div>
+        </section>
+
+        <div class="side">
+          <section class="panel">
+            <div class="panel-head"><div class="panel-title">Gateway</div><div class="panel-meta">Keys</div></div>
+            <div class="gateway-list">
+              <button class="gateway-item"><span class="key">F8</span>Sales<span class="desc">new bill</span></button>
+              <button class="gateway-item"><span class="key">F9</span>Purchase<span class="desc">new bill</span></button>
+              <button class="gateway-item"><span class="key">F6</span>Receipt<span class="desc">money in</span></button>
+              <button class="gateway-item"><span class="key">F5</span>Payment<span class="desc">money out</span></button>
+              <button class="gateway-item"><span class="key">F7</span>Journal<span class="desc">adjust</span></button>
+              <button class="gateway-item"><span class="key">R</span>Reports<span class="desc">all books</span></button>
+              <button class="gateway-item"><span class="key">P</span>Payroll<span class="desc">payslips</span></button>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div class="panel-title">This month</div><div class="panel-meta">Dec 2026</div></div>
+            <div class="numbers">
+              <div class="num-row big"><span class="num-label">Sales</span><span class="num-value">₹7,63,680</span></div>
+              <div class="num-row"><span class="num-label">Receivables</span><span class="num-value">₹1,48,900</span></div>
+              <div class="num-row"><span class="num-label">Cash and bank</span><span class="num-value">₹2,67,140</span></div>
+              <div class="num-row"><span class="num-label">GST payable</span><span class="num-value">₹42,610</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <footer class="footbar">
+        <span class="hint"><kbd>F4</kbd> Contra</span>
+        <span class="hint"><kbd>F5</kbd> Payment</span>
+        <span class="hint"><kbd>F6</kbd> Receipt</span>
+        <span class="hint"><kbd>F7</kbd> Journal</span>
+        <span class="hint"><kbd>F8</kbd> Sales</span>
+        <span class="hint"><kbd>F9</kbd> Purchase</span>
+        <span class="right">Books locked to 30 Nov 2026</span>
+      </footer>
+    </main>
+  </div>
+</div>
+</body>
+</html>

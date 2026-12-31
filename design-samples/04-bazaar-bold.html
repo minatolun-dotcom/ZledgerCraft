@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZledgerCraft — Bazaar Bold</title>
+<style>
+:root {
+  --cream: #f7efdc;
+  --cream-deep: #eee2c8;
+  --paper: #fffaf0;
+  --ink: #191510;
+  --peacock: #0e4b4b;
+  --peacock-deep: #0a3838;
+  --marigold: #f0b21e;
+  --marigold-deep: #d99a0c;
+  --vermilion: #d2492b;
+  --rule: #191510;
+  --radius: 2px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow-x: clip; overflow-y: clip; }
+body {
+  background: var(--cream);
+  color: var(--ink);
+  font-family: "Adwaita Sans", Cantarell, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--peacock); outline-offset: 2px; }
+.block-strip {
+  height: 14px;
+  background-color: var(--peacock);
+  background-image: repeating-linear-gradient(90deg, var(--marigold) 0 10px, transparent 10px 20px, var(--vermilion) 20px 30px, transparent 30px 46px);
+}
+.shell { height: calc(100vh - 14px); display: flex; flex-direction: column; padding: 0 28px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 0 12px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand-tile {
+  width: 46px; height: 46px;
+  background: var(--peacock);
+  color: var(--cream);
+  display: grid; place-items: center;
+  font-family: Georgia, "Liberation Serif", serif;
+  font-weight: 700;
+  font-size: 28px;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--marigold);
+}
+.brand-name { font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: -0.7px; }
+.brand-line { display: flex; align-items: baseline; gap: 10px; margin-top: 3px; }
+.brand-sub { color: var(--peacock); font-size: 12.5px; font-weight: 600; }
+.company-chip {
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  padding: 6px 12px;
+  box-shadow: 3px 3px 0 var(--ink);
+  line-height: 1.25;
+}
+.company-chip b { display: block; font-size: 14px; }
+.company-chip span { font-size: 11.5px; color: #54493a; }
+.head-right { display: flex; align-items: center; gap: 14px; }
+.date-block { text-align: right; line-height: 1.25; }
+.date-block b { font-family: Georgia, "Liberation Serif", serif; font-size: 17px; }
+.date-block span { display: block; font-size: 11.5px; color: #5a4e3d; }
+.tab-row { display: flex; gap: 6px; align-items: flex-end; padding-top: 4px; border-bottom: 3px solid var(--ink); }
+.tab {
+  border: 2px solid var(--ink);
+  border-bottom: 0;
+  background: var(--paper);
+  padding: 7px 16px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px 8px 0 0;
+  position: relative;
+  top: 3px;
+}
+.tab:hover { background: var(--marigold); }
+.tab.active { background: var(--marigold); box-shadow: 4px -3px 0 var(--ink); top: 0; z-index: 1; }
+.tab .k { font-family: "Maple Mono", monospace; font-size: 10.5px; margin-left: 6px; opacity: 0.7; }
+.tab-spacer { margin-left: auto; }
+.tab.plain { border-color: transparent; background: transparent; font-weight: 500; top: 0; }
+.tab.plain:hover { background: var(--cream-deep); border-color: var(--ink); }
+
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.9fr); gap: 20px; padding: 18px 0 12px; }
+.left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
+.hero {
+  background: var(--peacock);
+  color: var(--cream);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--marigold);
+  padding: 18px 22px 16px;
+  position: relative;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%);
+  overflow: hidden;
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  top: 0; right: 0;
+  width: 22px; height: 22px;
+  background: var(--marigold);
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
+.hero-top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.hero-label { color: #d9dfc9; font-size: 12.5px; font-weight: 600; }
+.hero-period { font-family: "Maple Mono", monospace; font-size: 11px; color: #d9dfc9; }
+.hero-value {
+  font-family: Georgia, "Liberation Serif", serif;
+  font-weight: 700;
+  font-size: 56px;
+  line-height: 1.05;
+  color: var(--marigold);
+  letter-spacing: -1.5px;
+  margin: 2px 0 6px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.hero-bottom { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid rgba(247, 239, 220, 0.28); padding-top: 10px; }
+.hero-stat { padding-right: 14px; }
+.hero-stat + .hero-stat { border-left: 1px solid rgba(247, 239, 220, 0.22); padding-left: 16px; }
+.hero-stat span { display: block; color: #cfd8c5; font-size: 11.5px; }
+.hero-stat b { font-family: Georgia, "Liberation Serif", serif; font-size: 18px; color: var(--cream); font-variant-numeric: lining-nums tabular-nums; font-weight: 500; }
+.book-panel { background: var(--paper); border: 2px solid var(--ink); display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
+.book-head { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; border-bottom: 2px solid var(--ink); background: var(--cream-deep); }
+.book-head h2 { margin: 0; font-family: Georgia, "Liberation Serif", serif; font-size: 19px; }
+.book-head span { font-size: 11.5px; color: #5a4e3d; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+thead th { text-align: left; font-size: 11.5px; font-weight: 700; padding: 7px 12px; background: var(--marigold); border-bottom: 2px solid var(--ink); }
+tbody td { padding: 8px 12px; border-bottom: 1px solid rgba(25, 21, 16, 0.17); }
+tbody tr:nth-child(even) td { background: #fdf6e7; }
+tbody tr:hover td { background: #f9e8bd; }
+tbody tr:last-child td { border-bottom: 0; }
+.vno { font-family: "Maple Mono", monospace; font-size: 11px; white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; font-weight: 600; }
+.tag { display: inline-block; border: 1px solid var(--ink); padding: 0 5px; font-size: 10.5px; background: var(--cream); }
+.type-sales { background: var(--peacock); color: var(--cream); border-color: var(--peacock); }
+.type-pay { background: var(--vermilion); color: var(--paper); border-color: var(--vermilion); }
+.book-foot { margin-top: auto; padding: 7px 14px; display: flex; justify-content: space-between; font-size: 11.5px; border-top: 1px solid rgba(25, 21, 16, 0.22); color: #5a4e3d; background: var(--paper); }
+.book-foot b { color: var(--ink); }
+
+.right { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.quick { background: var(--paper); border: 2px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 14px 16px 16px; }
+.quick h2 { font-family: Georgia, "Liberation Serif", serif; font-size: 20px; margin: 0 0 10px; }
+.quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.qbtn {
+  border: 2px solid var(--ink);
+  background: var(--cream);
+  padding: 9px 10px 8px;
+  text-align: left;
+  box-shadow: 3px 3px 0 var(--ink);
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qbtn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+.qbtn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.qbtn b { display: block; font-size: 13px; }
+.qbtn span { display: inline-block; margin-top: 0; font-family: "Maple Mono", monospace; font-size: 10px; opacity: 0.7; flex-shrink: 0; }
+.qbtn.sales { background: var(--marigold); grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 11px 12px; }
+.qbtn.sales b { font-size: 16px; }
+.qbtn.sales span { margin-top: 0; font-size: 11px; opacity: 1; border: 1px solid var(--ink); padding: 1px 5px; background: var(--paper); }
+.qbtn.peacock { background: var(--peacock); color: var(--cream); border-color: var(--peacock-deep); }
+.quick-note { margin-top: 11px; font-size: 11.5px; color: #5a4e3d; border-top: 1px dashed rgba(25, 21, 16, 0.35); padding-top: 8px; }
+.quick-note b { color: var(--vermilion); }
+.fold-note {
+  border: 2px solid var(--ink);
+  border-left: 8px solid var(--vermilion);
+  background: var(--cream-deep);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.fold-note b { display: block; font-family: Georgia, "Liberation Serif", serif; font-size: 15px; margin-bottom: 2px; }
+.chevron-strip {
+  height: 12px;
+  background-color: var(--peacock);
+  background-image: linear-gradient(135deg, var(--cream) 25%, transparent 25%), linear-gradient(225deg, var(--cream) 25%, transparent 25%);
+  background-size: 12px 12px;
+  border: 2px solid var(--ink);
+  border-top: 0;
+  opacity: 0.9;
+}
+.keybar { display: flex; align-items: center; gap: 16px; padding: 8px 0 10px; border-top: 2px solid var(--ink); font-size: 11.5px; color: #4a3f31; flex-wrap: wrap; }
+.keybar span { display: inline-flex; align-items: center; gap: 5px; }
+kbd { font-family: "Maple Mono", monospace; font-size: 10.5px; border: 1.5px solid var(--ink); border-radius: 2px; padding: 1px 4px; background: var(--paper); color: var(--ink); line-height: 1.15; font-weight: 600; }
+.keybar .right { margin-left: auto; font-weight: 600; color: var(--peacock); }
+@media (max-width: 1150px) {
+  main { grid-template-columns: 1fr; }
+  .right { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="block-strip"></div>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <div class="brand-tile">Z</div>
+      <div>
+        <div class="brand-name">ZledgerCraft</div>
+        <div class="brand-line">
+          <span class="brand-sub">Books of Acme Traders</span>
+          <span style="font-size:12px;color:#6a5d49">Nashik · FY 2026-27</span>
+        </div>
+      </div>
+    </div>
+    <div class="head-right">
+      <div class="company-chip">
+        <b>Acme Traders</b>
+        <span>GSTIN 27ABCDE1234F1Z5</span>
+      </div>
+      <div class="date-block">
+        <b>29 December 2026</b>
+        <span>Books locked to 30 Nov 2026</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tab-row" aria-label="Main sections">
+    <button class="tab plain">Gateway <span class="k">G</span></button>
+    <button class="tab active">Day book <span class="k">D</span></button>
+    <button class="tab">Ledger <span class="k">L</span></button>
+    <button class="tab">Reports <span class="k">R</span></button>
+    <button class="tab">Payroll <span class="k">P</span></button>
+    <button class="tab">Masters <span class="k">M</span></button>
+    <span class="tab-spacer"></span>
+    <button class="tab plain">Backup <span class="k">B</span></button>
+  </nav>
+
+  <main>
+    <div class="left">
+      <section class="hero" aria-label="Sales summary">
+        <div class="hero-top">
+          <span class="hero-label">Sales this financial year</span>
+          <span class="hero-period">01 Apr 2026 to 29 Dec 2026</span>
+        </div>
+        <div class="hero-value">₹7,63,680</div>
+        <div class="hero-bottom">
+          <div class="hero-stat"><span>Purchases</span><b>₹3,18,750</b></div>
+          <div class="hero-stat"><span>Receivables</span><b>₹1,48,900</b></div>
+          <div class="hero-stat"><span>GST payable</span><b>₹42,610</b></div>
+        </div>
+      </section>
+
+      <section class="book-panel">
+        <div class="book-head">
+          <h2>Day book</h2>
+          <span>29 December 2026 · 5 vouchers</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Voucher</th><th>Particulars</th><th>Type</th><th class="num">Amount</th><th>Side</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="vno">INV-1042</td>
+              <td>Kirti Hardware</td>
+              <td><span class="tag type-sales">Sales</span></td>
+              <td class="num">₹1,24,850</td>
+              <td>Dr</td>
+            </tr>
+            <tr>
+              <td class="vno">PAY-318</td>
+              <td>Shree Transport</td>
+              <td><span class="tag type-pay">Payment</span></td>
+              <td class="num">₹18,400</td>
+              <td>Cr</td>
+            </tr>
+            <tr>
+              <td class="vno">RCP-207</td>
+              <td>Mehta Electricals</td>
+              <td><span class="tag">Receipt</span></td>
+              <td class="num">₹76,000</td>
+              <td>Dr</td>
+            </tr>
+            <tr>
+              <td class="vno">PUR-096</td>
+              <td>Godavari Steel</td>
+              <td><span class="tag">Purchase</span></td>
+              <td class="num">₹62,400</td>
+              <td>Dr</td>
+            </tr>
+            <tr>
+              <td class="vno">CN-014</td>
+              <td>Narmada Builders</td>
+              <td><span class="tag">Credit note</span></td>
+              <td class="num">₹9,250</td>
+              <td>Cr</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="book-foot">
+          <span><b>Debit total</b> ₹2,90,900</span>
+          <span><b>Credit total</b> ₹2,90,900 · books balanced</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="right">
+      <section class="quick">
+        <h2>Quick entry</h2>
+        <div class="quick-grid">
+          <button class="qbtn sales"><b>New sales</b><span>F8</span></button>
+          <button class="qbtn">Purchase<span>F9</span></button>
+          <button class="qbtn">Receipt<span>F6</span></button>
+          <button class="qbtn">Payment<span>F5</span></button>
+          <button class="qbtn peacock">Journal<span>F7</span></button>
+        </div>
+        <div class="quick-note"><b>3 vouchers posted today.</b> Last entry: Sales INV-1042, Kirti Hardware, ₹1,24,850.</div>
+      </section>
+
+      <div class="fold-note">
+        <b>Before you file GST</b>
+        The GSTR-1 working file is ready for December 2026. Export the JSON or check the exceptions report.
+      </div>
+
+      <section class="quick" style="box-shadow:none;padding-bottom:12px">
+        <h2 style="margin-bottom:8px">This month at a glance</h2>
+        <table style="font-size:12px">
+          <tbody>
+            <tr><td style="padding-left:0">Cash and bank</td><td class="num">₹2,67,140</td></tr>
+            <tr><td style="padding-left:0">Sundry debtors</td><td class="num">₹1,48,900</td></tr>
+            <tr><td style="padding-left:0">Sundry creditors</td><td class="num">₹1,16,500</td></tr>
+            <tr><td style="padding-left:0">GST payable</td><td class="num">₹42,610</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <div class="chevron-strip" aria-hidden="true"></div>
+    </div>
+  </main>
+
+  <footer class="keybar">
+    <span><kbd>F4</kbd> Contra</span>
+    <span><kbd>F5</kbd> Payment</span>
+    <span><kbd>F6</kbd> Receipt</span>
+    <span><kbd>F7</kbd> Journal</span>
+    <span><kbd>F8</kbd> Sales</span>
+    <span><kbd>F9</kbd> Purchase</span>
+    <span><kbd>Ctrl S</kbd> Save</span>
+    <span class="right">ZledgerCraft · clean-room accounting</span>
+  </footer>
+</div>
+</body>
+</html>

@@ -47,8 +47,18 @@ moves quantity between godowns for the same item."
 - [x] Docs: `RELEASE_NOTES_2.16.0.md`, README known limits, roadmap status.
 - [x] `scripts/independent_check.sh` updated to 2.16.0.
 - [x] `cargo test --offline` (71 passed), `npm run build` passed.
-- [ ] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
+- [x] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
   the release step for the phase series.
+
+## Smoke test (2.19.0 AppImage, 31 December 2026)
+
+- Stock Journal Voucher showed the To Item, To Batch and To Expiry columns
+  and the new help text.
+- In the window: Stock Item `Wireless Mouse`, Qty 1, From Godown `Main`,
+  To Item `Keyboard`, To Godown `Main`, Save Voucher. The banner said
+  `Stock Journal #1 saved.` The database voucher 8 was `stock_journal` #1 on
+  2026-12-31 with `item_id` 1, `to_item_id` 2, both godowns 1, rate and
+  amount 45000 paise (FIFO cost).
 
 ## Not in this phase
 

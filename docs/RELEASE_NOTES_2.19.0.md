@@ -25,6 +25,16 @@ Date: 31 December 2026
   new tests `scheduled_backup_runs_when_due` and
   `recovery_code_resets_password_once`).
 - `npm run build`: passed.
+- `scripts/independent_check.sh`: exit 0 (tests, frontend build, AppImage
+  and docs present).
+- Linux AppImage built locally: `ZledgerCraft_2.19.0_amd64.AppImage`,
+  109,046,264 bytes, SHA-256
+  `cca4ab0e89593af47bc85c665bb0d0a04d4a391573a00e9ce91a36b0e1c9933b`.
+- Real AppImage window smoke test on the 2.15.0 to 2.19.0 changes
+  (keyboard focus and loading ring, Stock Journal To Item, bank Match
+  picker, CSV/Excel import list and Excel preview, scheduled backup,
+  recovery code and Forgot Password?). Results are in the phase 24 to 28
+  plan files. The Windows installer was not built on this machine.
 
 ## Not in 2.19.0
 

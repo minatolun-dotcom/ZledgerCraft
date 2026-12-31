@@ -48,8 +48,23 @@ Close the known limits "backups run on exit only" and "no password recovery".
 - [x] Version 2.19.0 in package files, Cargo files, tauri config.
 - [x] Docs: `RELEASE_NOTES_2.19.0.md`, README, roadmap status.
 - [x] `scripts/independent_check.sh` updated.
-- [ ] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
+- [x] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
   the release step for the phase series.
+
+## Smoke test (2.19.0 AppImage, 31 December 2026)
+
+- Users & Settings showed `Scheduled Backup (hours)` and `Create Recovery
+  Code`. Create Recovery Code showed a code one time (format
+  XXXX-XXXX-XXXX-XXXX) and the audit row `create_recovery_code`.
+- Set Scheduled Backup (hours) to 1 and Save Settings: the page showed
+  `App settings saved.`; the database stored `auto_backup_hours = 1`. Within
+  24 seconds a `ZledgerCraft-auto-*.db` file was written with audit
+  `auto_backup` / `Scheduled backup`.
+- Forgot Password? on Sign In opened the Reset Password panel. A code typed
+  in lower case with dashes reset the password. The audit row was
+  `recover_password` and the stored code hash was cleared. The old password
+  showed `Wrong user name or password.`; the new password signed in. The same
+  code again showed `Wrong user name or recovery code.`
 
 ## Not in this phase
 

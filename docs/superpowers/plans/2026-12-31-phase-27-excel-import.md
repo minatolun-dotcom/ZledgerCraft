@@ -38,8 +38,17 @@ statement import also accept `.xlsx` files.
 - [x] Version 2.18.0 in package files, Cargo files, tauri config.
 - [x] Docs: `RELEASE_NOTES_2.18.0.md`, README, roadmap status.
 - [x] `scripts/independent_check.sh` updated.
-- [ ] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
+- [x] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
   the release step for the phase series.
+
+## Smoke test (2.19.0 AppImage, 31 December 2026)
+
+- Import Ledgers listed `ledgers_excel.xlsx` beside `statement_apr.csv` and
+  showed `Use a .csv or .xlsx file (first sheet).`
+- Picking `ledgers_excel.xlsx` showed the preview: Rows 1, Valid 1, New 1,
+  Errors 0, row 2 `Excel Trader`, `Sundry Debtors`, 100.5, `Maharashtra`,
+  `Goods & Services`, 30. Import itself was not clicked in the window; the
+  import rules are covered by the unit test.
 
 ## Not in this phase
 

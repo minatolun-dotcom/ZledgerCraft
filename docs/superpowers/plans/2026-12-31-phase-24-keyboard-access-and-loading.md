@@ -32,8 +32,17 @@ not reachable with Tab (U4), and loading states were plain text only (U11).
 - [x] `scripts/independent_check.sh` updated to 2.15.0.
 - [x] `npm run build` passed.
 - [x] `cargo test`: passed (no backend change in this release).
-- [ ] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
+- [x] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
   the release step for the phase series.
+
+## Smoke test (2.19.0 AppImage, 31 December 2026)
+
+- In the AppImage window (915x1048 on this machine; redraw was slow), Tab
+  moved focus through the Gateway menu rows one by one. A dark outline showed
+  on the focused row. Space opened the focused row (the Vouchers menu
+  opened).
+- The app start screen showed `Loading ZledgerCraft...` with the small
+  moving ring before the Sign In screen.
 
 ## Not in this phase
 

@@ -38,10 +38,21 @@ row by hand.
 - [x] Version 2.17.0 in package files, Cargo files, tauri config.
 - [x] Docs: `RELEASE_NOTES_2.17.0.md`, README known limits, roadmap status.
 - [x] `scripts/independent_check.sh` updated to 2.17.0.
-- [ ] `cargo test --offline`, `npm run build` (build passed; cargo result
-  recorded in release notes after the release check).
-- [ ] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
+- [x] `cargo test --offline` (75 passed, 0 failed, 1 ignored), `npm run build`
+  passed.
+- [x] `scripts/independent_check.sh`, AppImage build and UI smoke test: run at
   the release step for the phase series.
+
+## Smoke test (2.19.0 AppImage, 31 December 2026)
+
+- Bank Reconciliation for SBI Bank with `statement_apr.csv` (28/04/2026,
+  withdrawal 10000): the preview showed the Match column with
+  `Auto: Contra #1 on 2026-04-29` and Status `Match: Contra #1 on 2026-04-29`.
+- Picking `Payment #2` in the Match list changed Status to
+  `Manual: Payment #2 on 26-Apr-2026`. After `Match & Mark Cleared` the
+  message said `Marked 1 entry cleared. 0 statement rows had no match.` The
+  database had entry 13 (Payment #2) reconciled with cleared date
+  2026-04-28 and entry 15 (Contra #1) still uncleared.
 
 ## Not in this phase
 

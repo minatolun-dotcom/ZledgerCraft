@@ -41,7 +41,7 @@ chmod +x ZledgerCraft_2.19.0_amd64.AppImage
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.13.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.19.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.

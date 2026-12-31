@@ -5,39 +5,29 @@ not need a Windows PC. See "Build on GitHub Actions" first.
 
 The local steps are for a Windows 10/11 x64 host.
 
-## Build on GitHub Actions (no Windows PC needed)
+## Build releases on GitHub Actions
 
-A workflow is in `.github/workflows/build-windows.yml`. It runs on a Windows
-build machine and makes the NSIS installer.
+A workflow is in `.github/workflows/build-windows.yml` (named
+**Build releases**). It builds two files on GitHub machines:
 
-1. Create an empty repository on GitHub (public or private).
-2. In the `ZledgerCraft` project folder on Linux, push the source:
-   ```bash
-   git init
-   git add .
-   git commit -m "ZledgerCraft 2.14.0"
-   git branch -M main
-   git remote add origin https://github.com/<your-name>/<your-repo>.git
-   git push -u origin main
-   ```
-   `.gitignore` leaves out `node_modules`, `dist`, `src-tauri/target` and
-   the built AppImages. The push stays small.
-3. On GitHub, open the repository, click **Actions**, select
-   **Build Windows installer**, then click **Run workflow**.
-4. Wait 5 to 15 minutes. Open the run and download the artifact
-   **ZledgerCraft-windows-installer** (a zip with
-   `ZledgerCraft_2.14.0_x64-setup.exe`).
-5. Copy the installer to a Windows 10/11 PC and run the test steps below.
+- Windows NSIS installer (`ZledgerCraft-windows-installer` artifact).
+- Linux AppImage (`ZledgerCraft-linux-appimage` artifact).
+
+To start it, open the repository on GitHub, click **Actions**, select
+**Build releases**, then click **Run workflow**. A push of a `v*` tag also
+starts it. Wait 5 to 15 minutes, open the run, and download the artifacts.
 
 Notes:
 - Public repositories use GitHub Actions for free. Private repositories have
   a free monthly minute limit.
-- The first run downloads NSIS and the WebView2 bootstrapper.
+- The first run downloads NSIS, the WebView2 bootstrapper and the AppImage
+  tools.
 - The installer is **not code-signed**. Windows SmartScreen can show a
   "Windows protected your PC" warning. Click **More info**, then
   **Run anyway**. Signing needs a paid certificate.
-- The workflow has not been run on GitHub yet. Check the run log on the first
-  run.
+- First full run (2026-12-31): both jobs passed. The files were downloaded
+  and checked as a valid NSIS installer and AppImage.
+- Keep `.env` out of Git. `.gitignore` already leaves it out.
 
 ## Local build steps
 

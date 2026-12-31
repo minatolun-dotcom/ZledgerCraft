@@ -142,6 +142,10 @@ export interface VoucherItemView {
   to_godown_id: number | null;
   to_godown_name: string;
   item_role: string;
+  to_item_id: number | null;
+  to_item_name: string;
+  to_batch_no: string;
+  to_expiry_date: string;
   ref_voucher_id: number | null;
   ref_voucher_no: number | null;
   ref_voucher_type: string | null;
@@ -269,6 +273,7 @@ export interface AuthStatus {
 export interface AppSettings {
   idle_minutes: number;
   auto_backup_keep: number;
+  auto_backup_hours: number;
 }
 
 export interface UpdateInfo {
@@ -729,6 +734,20 @@ export interface BankStatementRow {
   matched_amount: number;
 }
 
+export interface BankStatementCandidate {
+  entry_id: number;
+  voucher_type: VoucherType;
+  voucher_no: number;
+  date: string;
+  /** Signed paise: positive = debit, negative = credit. */
+  amount: number;
+}
+
+export interface BankStatementManualMatch {
+  row_number: number;
+  entry_id: number;
+}
+
 export interface BankStatementPreview {
   file_name: string;
   ledger_id: number;
@@ -740,6 +759,7 @@ export interface BankStatementPreview {
   unmatched_rows: number;
   withdrawals: number;
   deposits: number;
+  candidates: BankStatementCandidate[];
 }
 
 export interface BankStatementResult {
@@ -1077,6 +1097,9 @@ export interface VoucherInput {
     expiry_date?: string | null;
     godown_id?: number | null;
     to_godown_id?: number | null;
+    to_item_id?: number | null;
+    to_batch_no?: string | null;
+    to_expiry_date?: string | null;
   }[] | null;
   charges?: { ledger_id: number; amount: number }[] | null;
 }
@@ -1341,9 +1364,13 @@ export const api = {
   deleteUser: (user_id: number) => call<void>("delete_user", { user_id }),
   changePassword: (old_password: string, new_password: string) =>
     call<void>("change_password", { old_password, new_password }),
+  createRecoveryCode: (user_id: number) => call<string>("create_recovery_code", { user_id }),
+  recoverPassword: (name: string, code: string, new_password: string) =>
+    call<void>("recover_password", { name, code, new_password }),
   getAppSettings: () => call<AppSettings>("get_app_settings"),
-  setAppSettings: (idle_minutes: number, auto_backup_keep: number) =>
-    call<AppSettings>("set_app_settings", { idle_minutes, auto_backup_keep }),
+  setAppSettings: (idle_minutes: number, auto_backup_keep: number, auto_backup_hours: number) =>
+    call<AppSettings>("set_app_settings", { idle_minutes, auto_backup_keep, auto_backup_hours }),
+  scheduledBackup: () => call<string | null>("scheduled_backup"),
   setUpdateUrl: (url: string) => call<string>("set_update_url", { url }),
   checkUpdates: () => call<UpdateInfo>("check_updates"),
   openUpdatePage: () => call<void>("open_update_page"),
@@ -1646,6 +1673,9 @@ export const api = {
       expiry_date?: string | null;
       godown_id?: number | null;
       to_godown_id?: number | null;
+      to_item_id?: number | null;
+      to_batch_no?: string | null;
+      to_expiry_date?: string | null;
     }[]
   ) =>
     call<ExpiredBatchRow[]>("stock_journal_expired_batches", {
@@ -1698,8 +1728,18 @@ export const api = {
     call<ImportResult>("import_csv", { company_id, kind, file_name, update_existing }),
   previewBankStatement: (company_id: number, ledger_id: number, file_name: string) =>
     call<BankStatementPreview>("preview_bank_statement", { company_id, ledger_id, file_name }),
-  applyBankStatement: (company_id: number, ledger_id: number, file_name: string) =>
-    call<BankStatementResult>("apply_bank_statement", { company_id, ledger_id, file_name }),
+  applyBankStatement: (
+    company_id: number,
+    ledger_id: number,
+    file_name: string,
+    manual_matches: BankStatementManualMatch[]
+  ) =>
+    call<BankStatementResult>("apply_bank_statement", {
+      company_id,
+      ledger_id,
+      file_name,
+      manual_matches,
+    }),
 
   // GST reports
   gstSummary: (company_id: number, from: string, to: string) =>

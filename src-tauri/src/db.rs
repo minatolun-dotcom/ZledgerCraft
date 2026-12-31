@@ -164,7 +164,10 @@ CREATE TABLE IF NOT EXISTS voucher_items (
     expiry_date TEXT NOT NULL DEFAULT '',
     godown_id INTEGER NULL REFERENCES godowns(id) ON DELETE RESTRICT,
     to_godown_id INTEGER NULL REFERENCES godowns(id) ON DELETE RESTRICT,
-    item_role TEXT NOT NULL DEFAULT ''
+    item_role TEXT NOT NULL DEFAULT '',
+    to_item_id INTEGER NULL REFERENCES stock_items(id) ON DELETE RESTRICT,
+    to_batch_no TEXT NOT NULL DEFAULT '',
+    to_expiry_date TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS voucher_charges (
@@ -360,6 +363,8 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL CHECK(role IN ('owner','operator','viewer')),
     password_hash TEXT NOT NULL,
     password_salt TEXT NOT NULL,
+    recovery_hash TEXT NOT NULL DEFAULT '',
+    recovery_salt TEXT NOT NULL DEFAULT '',
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -383,6 +388,8 @@ CREATE TABLE IF NOT EXISTS bank_statement_applied (
 
 /// Columns added after v0.1.0 (GST phase). Applied to existing databases.
 const MIGRATIONS: &[(&str, &str, &str)] = &[
+    ("users", "recovery_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("users", "recovery_salt", "TEXT NOT NULL DEFAULT ''"),
     ("companies", "state", "TEXT NOT NULL DEFAULT ''"),
     ("companies", "gstin", "TEXT NOT NULL DEFAULT ''"),
     ("ledgers", "gstin", "TEXT NOT NULL DEFAULT ''"),
@@ -430,6 +437,9 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("audit_log", "user_name", "TEXT NOT NULL DEFAULT ''"),
     ("ledgers", "interest_rate", "INTEGER NOT NULL DEFAULT 0"),
     ("ledgers", "interest_grace_days", "INTEGER NOT NULL DEFAULT 0"),
+    ("voucher_items", "to_item_id", "INTEGER NULL"),
+    ("voucher_items", "to_batch_no", "TEXT NOT NULL DEFAULT ''"),
+    ("voucher_items", "to_expiry_date", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {

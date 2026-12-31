@@ -16,7 +16,7 @@ import {
   type VoucherInput,
   type VoucherType,
 } from "../api";
-import { Combobox, DateInput, Screen, isTyping, useGlobalKeys, useScrollSel } from "../components";
+import { Combobox, DateInput, Loading, Screen, isTyping, useGlobalKeys, useScrollSel } from "../components";
 import { confirmDialog } from "../confirm";
 import { defaultDate, formatDate, formatPaise, formatQty, parseAmount, parseQty, todayISO } from "../format";
 import { gstSplit, isInterstate } from "../gst";
@@ -355,12 +355,22 @@ export default function Vouchers({ company, initialType, onBack, notify, fail }:
         { key: "Esc", label: "Back" },
       ]}
     >
-      <ul className="menu" ref={menuRef}>
+      <ul className="menu" role="listbox" aria-label="Vouchers" ref={menuRef}>
         {menu.map((it, i) => (
           <li
             key={it.key}
+            role="option"
+            aria-selected={i === sel}
+            tabIndex={0}
             className={i === sel ? "sel" : ""}
+            onFocus={() => setSel(i)}
             onClick={() => setSel(i)}
+            onKeyDown={(e) => {
+              if (e.key === " ") {
+                e.preventDefault();
+                activate(i);
+              }
+            }}
             onDoubleClick={() => activate(i)}
           >
             <span className="key">{it.key}</span>
@@ -1148,7 +1158,7 @@ function VoucherEntry({
   if (loading) {
     return (
       <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }
@@ -1322,7 +1332,7 @@ function VoucherEntry({
           </div>
         )}
 
-        {isReturn && sourceLoading && <div className="state-msg">Loading invoice lines...</div>}
+        {isReturn && sourceLoading && <Loading text="Loading invoice lines..." />}
         {isReturn && !source && !sourceLoading && (
           <div className="state-msg">
             Select the original {origKind === "sales" ? "sales" : "purchase"} invoice to see the
@@ -2017,6 +2027,17 @@ function StockJournalEntry({
   const [narration, setNarration] = useState(initial?.narration ?? "");
   const [prefix, setPrefix] = useState(initial?.voucher_prefix ?? "");
   const [vnoText, setVnoText] = useState(initial ? String(initial.voucher_no) : "");
+  const emptySjRow = {
+    item_id: null as number | null,
+    qty: "",
+    batch_no: "",
+    expiry_date: "",
+    godown_id: null as number | null,
+    to_item_id: null as number | null,
+    to_godown_id: null as number | null,
+    to_batch_no: "",
+    to_expiry_date: "",
+  };
   const [rows, setRows] = useState<
     {
       item_id: number | null;
@@ -2024,7 +2045,10 @@ function StockJournalEntry({
       batch_no: string;
       expiry_date: string;
       godown_id: number | null;
+      to_item_id: number | null;
       to_godown_id: number | null;
+      to_batch_no: string;
+      to_expiry_date: string;
     }[]
   >(() =>
     initial && initial.items.length > 0
@@ -2034,9 +2058,12 @@ function StockJournalEntry({
           batch_no: it.batch_no,
           expiry_date: it.expiry_date,
           godown_id: it.godown_id,
+          to_item_id: it.to_item_id && it.to_item_id !== it.item_id ? it.to_item_id : null,
           to_godown_id: it.to_godown_id,
+          to_batch_no: it.to_batch_no ?? "",
+          to_expiry_date: it.to_expiry_date ?? "",
         }))
-      : [{ item_id: null, qty: "", batch_no: "", expiry_date: "", godown_id: null, to_godown_id: null }]
+      : [emptySjRow]
   );
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2103,6 +2130,9 @@ function StockJournalEntry({
       to_godown_id: number | null;
       batch_no?: string | null;
       expiry_date?: string | null;
+      to_item_id?: number | null;
+      to_batch_no?: string | null;
+      to_expiry_date?: string | null;
     }[] = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -2124,13 +2154,19 @@ function StockJournalEntry({
         setFormErr(`Line ${i + 1}: select the To godown.`);
         return;
       }
-      if (r.godown_id === r.to_godown_id) {
-        setFormErr(`Line ${i + 1}: From and To godowns must be different.`);
-        return;
-      }
       const it = items.find((x) => x.id === r.item_id);
       if (it?.track_batches && r.batch_no.trim() === "") {
         setFormErr(`Line ${i + 1}: enter a batch number for '${it.name}'.`);
+        return;
+      }
+      const toIt = r.to_item_id ? items.find((x) => x.id === r.to_item_id) : null;
+      const reclass = !!toIt && toIt.id !== r.item_id;
+      if (!reclass && r.godown_id === r.to_godown_id) {
+        setFormErr(`Line ${i + 1}: From and To godowns must be different.`);
+        return;
+      }
+      if (reclass && toIt?.track_batches && r.to_batch_no.trim() === "") {
+        setFormErr(`Line ${i + 1}: enter a batch number for '${toIt.name}'.`);
         return;
       }
       out.push({
@@ -2141,6 +2177,9 @@ function StockJournalEntry({
         to_godown_id: r.to_godown_id,
         batch_no: it?.track_batches ? r.batch_no.trim() : null,
         expiry_date: it?.track_batches ? r.expiry_date.trim() || null : null,
+        to_item_id: reclass ? r.to_item_id : null,
+        to_batch_no: reclass && toIt?.track_batches ? r.to_batch_no.trim() : null,
+        to_expiry_date: reclass && toIt?.track_batches ? r.to_expiry_date.trim() || null : null,
       });
     }
     if (out.length === 0) {
@@ -2186,7 +2225,7 @@ function StockJournalEntry({
   if (loading) {
     return (
       <Screen title="Stock Journal Voucher" hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }
@@ -2202,7 +2241,7 @@ function StockJournalEntry({
       <div
         ref={formRef}
         className="form"
-        style={{ maxWidth: 1060 }}
+        style={{ maxWidth: 1280 }}
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.ctrlKey && (e.key === "s" || e.key === "a")) {
@@ -2245,18 +2284,23 @@ function StockJournalEntry({
           <table className="grid">
             <thead>
               <tr>
-                <th style={{ width: "30%" }}>Stock Item</th>
+                <th style={{ width: "22%" }}>Stock Item</th>
                 <th className="num">Qty</th>
                 <th>Batch</th>
                 <th>Expiry</th>
                 <th>From Godown</th>
+                <th>To Item</th>
                 <th>To Godown</th>
+                <th>To Batch</th>
+                <th>To Expiry</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => {
                 const it = items.find((x) => x.id === r.item_id);
+                const toIt = r.to_item_id ? items.find((x) => x.id === r.to_item_id) : null;
+                const reclass = !!toIt && toIt.id !== r.item_id;
                 const set = (patch: Partial<(typeof rows)[number]>) =>
                   setRows((rs) => rs.map((x, idx) => (idx === i ? { ...x, ...patch } : x)));
                 return (
@@ -2315,6 +2359,20 @@ function StockJournalEntry({
                       </select>
                     </td>
                     <td>
+                      <Combobox
+                        options={itemOptions}
+                        value={r.to_item_id}
+                        onChange={(id) =>
+                          set({
+                            to_item_id: id && id !== r.item_id ? id : null,
+                            to_batch_no: "",
+                            to_expiry_date: "",
+                          })
+                        }
+                        placeholder="Same item"
+                      />
+                    </td>
+                    <td>
                       <select
                         value={r.to_godown_id ?? ""}
                         onChange={(e) => set({ to_godown_id: e.target.value ? Number(e.target.value) : null })}
@@ -2326,15 +2384,35 @@ function StockJournalEntry({
                       </select>
                     </td>
                     <td>
+                      {reclass && toIt?.track_batches ? (
+                        <input
+                          type="text"
+                          style={{ width: "100%" }}
+                          value={r.to_batch_no}
+                          onChange={(e) => set({ to_batch_no: e.target.value })}
+                          placeholder="Batch no"
+                        />
+                      ) : (
+                        <span className="plain">—</span>
+                      )}
+                    </td>
+                    <td>
+                      {reclass && toIt?.track_batches ? (
+                        <DateInput
+                          aria-label="To expiry date"
+                          value={r.to_expiry_date}
+                          onChange={(v) => set({ to_expiry_date: v })}
+                        />
+                      ) : (
+                        <span className="plain">—</span>
+                      )}
+                    </td>
+                    <td>
                       <button
                         className="small danger"
                         title="Remove line"
                         onClick={() =>
-                          setRows((rs) =>
-                            rs.length > 1
-                              ? rs.filter((_, idx) => idx !== i)
-                              : [{ item_id: null, qty: "", batch_no: "", expiry_date: "", godown_id: null, to_godown_id: null }]
-                          )
+                          setRows((rs) => (rs.length > 1 ? rs.filter((_, idx) => idx !== i) : [emptySjRow]))
                         }
                       >
                         ×
@@ -2349,10 +2427,7 @@ function StockJournalEntry({
             <button
               className="small"
               onClick={() =>
-                setRows((rs) => [
-                  ...rs,
-                  { item_id: null, qty: "", batch_no: "", expiry_date: "", godown_id: null, to_godown_id: null },
-                ])
+                setRows((rs) => [...rs, emptySjRow])
               }
             >
               + Add Item
@@ -2360,8 +2435,10 @@ function StockJournalEntry({
           </div>
         </div>
         <div className="state-msg" style={{ marginTop: 8 }}>
-          Stock Journal moves stock between godowns. It does not post any ledger entry. For a batch-wise
-          item, use an existing batch and its expiry date.
+          Stock Journal moves stock between godowns. To change one item into another, pick the new item
+          in To Item; the new item takes the FIFO cost of the old item and both sides can sit in the
+          same godown. It does not post any ledger entry. For a batch-wise item, use an existing batch
+          and its expiry date.
         </div>
         <div className="inline-field">
           <label>Narration</label>

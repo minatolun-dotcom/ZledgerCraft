@@ -4217,8 +4217,10 @@ dependencies = [
 
 [[package]]
 name = "zledgercraft"
-version = "2.14.0"
+version = "2.19.0"
 dependencies = [
+ "flate2",
+ "quick-xml",
  "ring",
  "rusqlite",
  "serde",

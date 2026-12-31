@@ -7,7 +7,7 @@ import {
   type SessionUser,
   type VoucherType,
 } from "./api";
-import { BrandHeader, type NavSection } from "./components";
+import { BrandHeader, Loading, type NavSection } from "./components";
 import { ConfirmHost } from "./confirm";
 import Auth from "./screens/Auth";
 import CompanySelect from "./screens/CompanySelect";
@@ -108,6 +108,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, idleMinutes]);
 
+  // Write a scheduled backup when the saved number of hours has passed.
+  useEffect(() => {
+    if (!session) return;
+    const tick = () => {
+      void api.scheduledBackup().catch(() => {});
+    };
+    tick();
+    const timer = window.setInterval(tick, 60000);
+    return () => window.clearInterval(timer);
+  }, [session]);
+
   // Ctrl+L locks the screen from any signed-in screen.
   useEffect(() => {
     if (!session) return;
@@ -174,7 +185,9 @@ export default function App() {
     return (
       <div className="app">
         <BrandHeader company={null} />
-        <div className="content">Loading ZledgerCraft...</div>
+        <div className="content">
+          <Loading text="Loading ZledgerCraft..." />
+        </div>
       </div>
     );
   }

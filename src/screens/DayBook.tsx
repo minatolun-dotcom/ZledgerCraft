@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errMsg, voucherNoText, voucherTitle, type Company, type VoucherDetail } from "../api";
-import { DateInput, Modal, Screen, isTyping, useGlobalKeys } from "../components";
+import { DateInput, Loading, Modal, Screen, isTyping, useGlobalKeys } from "../components";
 import { confirmDialog } from "../confirm";
 import { defaultDate, formatDate, formatPaise, formatQty } from "../format";
 import InvoiceView from "./InvoiceView";
@@ -269,8 +269,8 @@ export default function DayBook({
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={5} className="plain">
-                  Loading vouchers…
+                <td colSpan={5}>
+                  <Loading text="Loading vouchers…" />
                 </td>
               </tr>
             )}
@@ -403,6 +403,9 @@ export default function DayBook({
                           {it.to_godown_name ? (
                             <div className="plain" style={{ fontSize: 11 }}>
                               {it.godown_name || "?"} → {it.to_godown_name}
+                              {it.to_item_id != null && it.to_item_id !== it.item_id
+                                ? ` · To item: ${it.to_item_name}`
+                                : ""}
                             </div>
                           ) : (
                             it.godown_name &&
@@ -411,6 +414,12 @@ export default function DayBook({
                                 Godown: {it.godown_name}
                               </div>
                             )
+                          )}
+                          {it.to_item_id != null && it.to_item_id !== it.item_id && it.to_batch_no && (
+                            <div className="plain" style={{ fontSize: 11 }}>
+                              To batch: {it.to_batch_no}
+                              {it.to_expiry_date ? ` · Exp ${formatDate(it.to_expiry_date)}` : ""}
+                            </div>
                           )}
                           {it.discount_amount > 0 && (
                             <div className="plain" style={{ fontSize: 11 }}>

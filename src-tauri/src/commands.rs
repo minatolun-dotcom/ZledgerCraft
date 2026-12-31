@@ -195,10 +195,32 @@ pub fn set_app_settings(
     state: State<AppState>,
     idle_minutes: i64,
     auto_backup_keep: i64,
+    auto_backup_hours: i64,
 ) -> Result<AppSettings, String> {
     require_session(&state, auth::PERM_SETTINGS)?;
     let conn = lock(&state)?;
-    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep)
+    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep, auto_backup_hours)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn create_recovery_code(state: State<AppState>, user_id: i64) -> Result<String, String> {
+    let actor = require_session(&state, auth::PERM_USERS)?;
+    if user_id != actor.id {
+        return Err("You can create a recovery code only for your own account.".into());
+    }
+    let conn = lock(&state)?;
+    auth::create_recovery_code(&conn, user_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn recover_password(
+    state: State<AppState>,
+    name: String,
+    code: String,
+    new_password: String,
+) -> Result<(), String> {
+    let mut conn = lock(&state)?;
+    auth::recover_password(&mut conn, &name, &code, &new_password)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -858,11 +880,19 @@ pub fn apply_bank_statement(
     company_id: i64,
     ledger_id: i64,
     file_name: String,
+    manual_matches: Option<Vec<crate::models::BankStatementManualMatch>>,
 ) -> Result<BankStatementResult, String> {
     let _user = require_session(&state, auth::PERM_VOUCHERS)?;
     let mut conn = lock(&state)?;
     let dir = imports_dir(&app)?;
-    core::apply_bank_statement(&mut conn, &dir, company_id, ledger_id, &file_name)
+    core::apply_bank_statement(
+        &mut conn,
+        &dir,
+        company_id,
+        ledger_id,
+        &file_name,
+        manual_matches.as_deref().unwrap_or(&[]),
+    )
 }
 
 fn exports_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -913,6 +943,21 @@ pub fn backup_database(app: AppHandle, state: State<AppState>) -> Result<String,
     let conn = lock(&state)?;
     let dir = backups_dir(&app)?;
     core::export_backup(&conn, &dir)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn scheduled_backup(app: AppHandle, state: State<AppState>) -> Result<Option<String>, String> {
+    let _user = require_session(&state, auth::PERM_READ)?;
+    let conn = lock(&state)?;
+    let hours = auth::auto_backup_hours(&conn)?;
+    if hours <= 0 {
+        return Ok(None);
+    }
+    let dir = backups_dir(&app)?;
+    let keep = auth::auto_backup_keep(&conn)
+        .map(|k| k.max(1) as usize)
+        .unwrap_or(core::AUTO_BACKUP_KEEP);
+    core::scheduled_backup(&conn, &dir, keep, hours)
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -1185,7 +1185,7 @@ pub fn create_stock_item(conn: &mut Connection, input: &StockItemInput) -> Resul
 fn stock_item_has_vouchers(conn: &Connection, item_id: i64) -> Result<bool, String> {
     let used: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM voucher_items WHERE item_id = ?1",
+            "SELECT COUNT(*) FROM voucher_items WHERE item_id = ?1 OR to_item_id = ?1",
             params![item_id],
             |r| r.get(0),
         )
@@ -1259,7 +1259,7 @@ pub fn delete_stock_item(conn: &mut Connection, item_id: i64) -> Result<(), Stri
     let item = get_stock_item(conn, item_id)?;
     let used: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM voucher_items WHERE item_id = ?1",
+            "SELECT COUNT(*) FROM voucher_items WHERE item_id = ?1 OR to_item_id = ?1",
             params![item_id],
             |r| r.get(0),
         )
@@ -1466,13 +1466,13 @@ fn batch_state(
     let mut stmt = conn
         .prepare(
             "SELECT v.voucher_type, vi.qty, vi.batch_no, vi.expiry_date, vi.item_role,
-                    COALESCE(rv.voucher_type, '')
+                    COALESCE(rv.voucher_type, ''), vi.item_id, vi.to_item_id, vi.to_batch_no, vi.to_expiry_date
              FROM voucher_items vi JOIN vouchers v ON v.id = vi.voucher_id
              LEFT JOIN voucher_items rvi ON rvi.id = vi.ref_item_id
              LEFT JOIN vouchers rv ON rv.id = rvi.voucher_id
-             WHERE v.company_id = ?1 AND vi.item_id = ?2 AND v.date <= ?3
+             WHERE v.company_id = ?1 AND (vi.item_id = ?2 OR vi.to_item_id = ?2) AND v.date <= ?3
                AND (?4 IS NULL OR v.id <> ?4)
-               AND v.voucher_type NOT IN ('stock_journal','sales_order','purchase_order')
+               AND v.voucher_type NOT IN ('sales_order','purchase_order')
              ORDER BY v.date ASC, v.id ASC, vi.position ASC, vi.id ASC",
         )
         .map_err(db_err)?;
@@ -1485,11 +1485,28 @@ fn batch_state(
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
                 r.get::<_, String>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
             ))
         })
         .map_err(db_err)?;
     for row in rows {
-        let (vtype, qty, batch, expiry, role, ref_type) = row.map_err(db_err)?;
+        let (vtype, qty, batch, expiry, role, ref_type, row_item, to_item, to_batch, to_expiry) =
+            row.map_err(db_err)?;
+        // A reclassified stock journal line adds quantity to the destination item and batch.
+        if vtype == "stock_journal" {
+            if to_item == Some(item_id) && row_item != item_id {
+                let key = if item_track_batches(conn, item_id)? {
+                    (to_batch.clone(), to_expiry.clone())
+                } else {
+                    (String::new(), String::new())
+                };
+                *map.entry(key).or_insert(0.0) += qty;
+            }
+            continue;
+        }
         if matches!(vtype.as_str(), "sales" | "purchase")
             && matches!(ref_type.as_str(), "delivery_note" | "receipt_note")
         {
@@ -1551,11 +1568,11 @@ fn godown_qty(
     let mut stmt = conn
         .prepare(
             "SELECT v.voucher_type, vi.qty, vi.batch_no, vi.godown_id, vi.to_godown_id, vi.item_role,
-                    COALESCE(rv.voucher_type, '')
+                    COALESCE(rv.voucher_type, ''), vi.item_id, vi.to_item_id, vi.to_batch_no
              FROM voucher_items vi JOIN vouchers v ON v.id = vi.voucher_id
              LEFT JOIN voucher_items rvi ON rvi.id = vi.ref_item_id
              LEFT JOIN vouchers rv ON rv.id = rvi.voucher_id
-             WHERE v.company_id = ?1 AND vi.item_id = ?2 AND v.date <= ?3
+             WHERE v.company_id = ?1 AND (vi.item_id = ?2 OR vi.to_item_id = ?2) AND v.date <= ?3
                AND (?4 IS NULL OR v.id <> ?4)
                AND (vi.godown_id = ?5 OR vi.to_godown_id = ?5)
              ORDER BY v.date ASC, v.id ASC, vi.position ASC, vi.id ASC",
@@ -1571,11 +1588,15 @@ fn godown_qty(
                 r.get::<_, Option<i64>>(4)?,
                 r.get::<_, String>(5)?,
                 r.get::<_, String>(6)?,
+                r.get::<_, i64>(7)?,
+                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, String>(9)?,
             ))
         })
         .map_err(db_err)?;
     for row in rows {
-        let (vtype, q, batch, from, to, role, ref_type) = row.map_err(db_err)?;
+        let (vtype, q, batch, from, to, role, ref_type, row_item, to_item, to_batch) =
+            row.map_err(db_err)?;
         if matches!(vtype.as_str(), "sales" | "purchase")
             && matches!(ref_type.as_str(), "delivery_note" | "receipt_note")
         {
@@ -1586,10 +1607,22 @@ fn godown_qty(
         let batch_ok = batch_no.map(|b| b.is_empty() || b.eq_ignore_ascii_case(&batch)).unwrap_or(true);
         match vtype.as_str() {
             "stock_journal" => {
-                if is_from && !is_to && batch_ok {
+                let same_item = to_item.is_none() || to_item == Some(row_item);
+                if same_item {
+                    if is_from && !is_to && batch_ok {
+                        qty -= q;
+                    } else if is_to && !is_from && batch_ok {
+                        qty += q;
+                    }
+                } else if row_item == item_id && is_from && batch_ok {
                     qty -= q;
-                } else if is_to && !is_from && batch_ok {
-                    qty += q;
+                } else if to_item == Some(item_id) && is_to {
+                    let dest_batch_ok = batch_no
+                        .map(|b| b.is_empty() || b.eq_ignore_ascii_case(&to_batch))
+                        .unwrap_or(true);
+                    if dest_batch_ok {
+                        qty += q;
+                    }
                 }
             }
             "purchase" | "sales_return" | "receipt_note" if is_from && batch_ok => qty += q,
@@ -2123,6 +2156,9 @@ struct BuiltItem {
     godown_id: i64,
     to_godown_id: Option<i64>,
     item_role: String,
+    to_item_id: Option<i64>,
+    to_batch_no: String,
+    to_expiry_date: String,
 }
 
 struct BuiltVoucher {
@@ -2344,6 +2380,9 @@ fn validate_order(
             godown_id,
             to_godown_id: None,
             item_role: String::new(),
+            to_item_id: None,
+            to_batch_no: String::new(),
+            to_expiry_date: String::new(),
         });
     }
     Ok(BuiltVoucher {
@@ -2477,6 +2516,9 @@ fn validate_note(
                 godown_id,
                 to_godown_id: None,
                 item_role: String::new(),
+                to_item_id: None,
+                to_batch_no: String::new(),
+                to_expiry_date: String::new(),
             });
             continue;
         }
@@ -2526,6 +2568,9 @@ fn validate_note(
                 godown_id,
                 to_godown_id: None,
                 item_role: String::new(),
+                to_item_id: None,
+                to_batch_no: String::new(),
+                to_expiry_date: String::new(),
             });
         } else {
             let state = batch_state(conn, company_id, item_id, date, exclude_voucher_id)?;
@@ -2567,6 +2612,9 @@ fn validate_note(
                     godown_id,
                     to_godown_id: None,
                     item_role: String::new(),
+                    to_item_id: None,
+                    to_batch_no: String::new(),
+                    to_expiry_date: String::new(),
                 });
             } else {
                 let mut remaining = it.qty;
@@ -2611,6 +2659,9 @@ fn validate_note(
                         godown_id,
                         to_godown_id: None,
                         item_role: String::new(),
+                        to_item_id: None,
+                        to_batch_no: String::new(),
+                        to_expiry_date: String::new(),
                     });
                 }
             }
@@ -2728,6 +2779,9 @@ fn validate_manufacturing(
                 godown_id,
                 to_godown_id: None,
                 item_role: "produce".to_string(),
+                to_item_id: None,
+                to_batch_no: String::new(),
+                to_expiry_date: String::new(),
             });
         } else {
             let state = batch_state(conn, company_id, it.item_id, date, exclude_voucher_id)?;
@@ -2754,6 +2808,9 @@ fn validate_manufacturing(
                     godown_id,
                     to_godown_id: None,
                     item_role: "consume".to_string(),
+                    to_item_id: None,
+                    to_batch_no: String::new(),
+                    to_expiry_date: String::new(),
                 });
             } else if !batch.is_empty() {
                 let avail: f64 = state
@@ -2792,6 +2849,9 @@ fn validate_manufacturing(
                     godown_id,
                     to_godown_id: None,
                     item_role: "consume".to_string(),
+                    to_item_id: None,
+                    to_batch_no: String::new(),
+                    to_expiry_date: String::new(),
                 });
             } else {
                 let mut remaining = it.qty;
@@ -2828,6 +2888,9 @@ fn validate_manufacturing(
                         godown_id,
                         to_godown_id: None,
                         item_role: "consume".to_string(),
+                        to_item_id: None,
+                        to_batch_no: String::new(),
+                        to_expiry_date: String::new(),
                     });
                 }
             }
@@ -3063,6 +3126,9 @@ fn validate_voucher(
                 godown_id,
                 to_godown_id: None,
                 item_role: String::new(),
+                to_item_id: None,
+                to_batch_no: String::new(),
+                to_expiry_date: String::new(),
             });
             Ok(())
         };
@@ -3505,7 +3571,11 @@ fn validate_stock_journal(
             .to_godown_id
             .ok_or_else(|| "Select the To godown.".to_string())?;
         let to_id = resolve_godown(conn, company_id, Some(to_raw)).map_err(|_| "Select a valid godown.".to_string())?;
-        if from_id == to_id {
+        let to_item_id = match it.to_item_id {
+            Some(id) if id != it.item_id => Some(id),
+            _ => None,
+        };
+        if to_item_id.is_none() && from_id == to_id {
             return Err("From and To godowns must be different.".into());
         }
         let from_name = godown_name(conn, from_id)?;
@@ -3557,6 +3627,67 @@ fn validate_stock_journal(
                 from_name
             ));
         }
+        if let Some(dest_id) = to_item_id {
+            // Reclassification: the source item becomes the destination item at the same
+            // FIFO cost. Both sides can sit in the same godown.
+            let dest_found: Option<(i64, String, i64)> = conn
+                .query_row(
+                    "SELECT company_id, name, track_batches FROM stock_items WHERE id = ?1",
+                    params![dest_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(db_err)?;
+            let (_, dest_name, dest_track) = match dest_found {
+                Some(v) if v.0 == company_id => v,
+                _ => return Err("Select a stock item of this company.".into()),
+            };
+            let dest_track = dest_track != 0;
+            let dest_batch = clean_batch_no(it.to_batch_no.as_deref().unwrap_or(""))?;
+            let dest_expiry = check_expiry(it.to_expiry_date.as_deref().unwrap_or(""))?;
+            if !dest_track && (!dest_batch.is_empty() || !dest_expiry.is_empty()) {
+                return Err(format!("Item '{}' is not batch-wise.", dest_name));
+            }
+            if dest_track && dest_batch.is_empty() {
+                return Err(format!("Enter a batch number for '{}'.", dest_name));
+            }
+            let cost = crate::reports::preview_consume_cost(
+                conn,
+                company_id,
+                it.item_id,
+                date,
+                exclude_voucher_id,
+                it.qty,
+                if track { Some(batch.as_str()) } else { None },
+            )?;
+            out_items.push(BuiltItem {
+                item_id: it.item_id,
+                qty: it.qty,
+                rate: if it.qty > 1e-9 {
+                    (cost as f64 / it.qty).round() as i64
+                } else {
+                    0
+                },
+                amount: cost,
+                hsn: hsn.clone(),
+                gst_rate: 0.0,
+                cgst: 0,
+                sgst: 0,
+                igst: 0,
+                ref_item_id: None,
+                gross_amount: cost,
+                discount_amount: 0,
+                batch_no: batch,
+                expiry_date: expiry,
+                godown_id: from_id,
+                to_godown_id: Some(to_id),
+                item_role: String::new(),
+                to_item_id: Some(dest_id),
+                to_batch_no: if dest_track { dest_batch } else { String::new() },
+                to_expiry_date: if dest_track { dest_expiry } else { String::new() },
+            });
+            continue;
+        }
         out_items.push(BuiltItem {
             item_id: it.item_id,
             qty: it.qty,
@@ -3575,6 +3706,9 @@ fn validate_stock_journal(
             godown_id: from_id,
             to_godown_id: Some(to_id),
             item_role: String::new(),
+            to_item_id: None,
+            to_batch_no: String::new(),
+            to_expiry_date: String::new(),
         });
     }
     Ok(BuiltVoucher {
@@ -3779,6 +3913,9 @@ fn validate_return_voucher(
             godown_id: godown,
             to_godown_id: None,
             item_role: String::new(),
+            to_item_id: None,
+            to_batch_no: String::new(),
+            to_expiry_date: String::new(),
         });
     }
     let invoice_total = taxable_total + cgst_total + sgst_total + igst_total;
@@ -3877,13 +4014,14 @@ fn insert_voucher_lines(
     }
     for (i, it) in items.iter().enumerate() {
         tx.execute(
-            "INSERT INTO voucher_items (voucher_id, item_id, qty, rate, amount, hsn, gst_rate, cgst_amount, sgst_amount, igst_amount, position, ref_item_id, gross_amount, discount_amount, batch_no, expiry_date, godown_id, to_godown_id, item_role)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+            "INSERT INTO voucher_items (voucher_id, item_id, qty, rate, amount, hsn, gst_rate, cgst_amount, sgst_amount, igst_amount, position, ref_item_id, gross_amount, discount_amount, batch_no, expiry_date, godown_id, to_godown_id, item_role, to_item_id, to_batch_no, to_expiry_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
             params![
                 voucher_id, it.item_id, it.qty, it.rate, it.amount, it.hsn, it.gst_rate,
                 it.cgst, it.sgst, it.igst, i as i64, it.ref_item_id,
                 it.gross_amount, it.discount_amount, it.batch_no, it.expiry_date,
-                it.godown_id, it.to_godown_id, it.item_role
+                it.godown_id, it.to_godown_id, it.item_role,
+                it.to_item_id, it.to_batch_no, it.to_expiry_date
             ],
         )
         .map_err(db_err)?;
@@ -4237,7 +4375,40 @@ pub fn stock_journal_expired_batches(
     date: &str,
     items: &[ItemInput],
 ) -> Result<Vec<ExpiredBatchRow>, String> {
-    purchase_expired_batches(conn, company_id, date, items)
+    if !valid_date(date) {
+        return Err("Enter a valid date (YYYY-MM-DD).".into());
+    }
+    let mut out = purchase_expired_batches(conn, company_id, date, items)?;
+    // A reclassification line can also make an already expired destination batch.
+    for it in items {
+        let Some(dest_id) = it.to_item_id else { continue };
+        if dest_id == it.item_id {
+            continue;
+        }
+        let found: Option<(i64, String, i64)> = conn
+            .query_row(
+                "SELECT company_id, name, track_batches FROM stock_items WHERE id = ?1",
+                params![dest_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let Some((cid, name, track)) = found else { continue };
+        if cid != company_id || track == 0 {
+            continue;
+        }
+        let expiry = it.to_expiry_date.clone().unwrap_or_default().trim().to_string();
+        if !expiry.is_empty() && valid_date(&expiry) && expiry.as_str() < date {
+            out.push(ExpiredBatchRow {
+                item_id: dest_id,
+                item_name: name,
+                batch_no: it.to_batch_no.clone().unwrap_or_else(|| String::new()).trim().to_string(),
+                expiry_date: expiry,
+                qty: it.qty,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Expired batches a Manufacturing Journal uses or makes on `date`. Consume
@@ -4888,10 +5059,12 @@ pub fn get_voucher(conn: &Connection, voucher_id: i64) -> Result<VoucherDetail, 
                     vi.hsn, vi.gst_rate, vi.cgst_amount, vi.sgst_amount, vi.igst_amount, vi.ref_item_id,
                     vi.gross_amount, vi.discount_amount, vi.batch_no, vi.expiry_date,
                     vi.godown_id, COALESCE(fg.name, ''), vi.to_godown_id, COALESCE(tg.name, ''),
-                    vi.item_role, rv.id, rv.voucher_no, rv.voucher_type, vi.id
+                    vi.item_role, rv.id, rv.voucher_no, rv.voucher_type, vi.id,
+                    vi.to_item_id, vi.to_batch_no, vi.to_expiry_date, COALESCE(tsi.name, '')
              FROM voucher_items vi JOIN stock_items si ON si.id = vi.item_id JOIN units u ON u.id = si.unit_id
              LEFT JOIN godowns fg ON fg.id = vi.godown_id
              LEFT JOIN godowns tg ON tg.id = vi.to_godown_id
+             LEFT JOIN stock_items tsi ON tsi.id = vi.to_item_id
              LEFT JOIN voucher_items rvi ON rvi.id = vi.ref_item_id
              LEFT JOIN vouchers rv ON rv.id = rvi.voucher_id
              WHERE vi.voucher_id = ?1 ORDER BY vi.position ASC, vi.id ASC",
@@ -4926,6 +5099,10 @@ pub fn get_voucher(conn: &Connection, voucher_id: i64) -> Result<VoucherDetail, 
                 ref_voucher_id: r.get(22)?,
                 ref_voucher_no: r.get(23)?,
                 ref_voucher_type: r.get(24)?,
+                to_item_id: r.get(26)?,
+                to_batch_no: r.get(27)?,
+                to_expiry_date: r.get(28)?,
+                to_item_name: r.get(29)?,
             })
         })
         .map_err(db_err)?;
@@ -5315,13 +5492,15 @@ pub fn list_vouchers_range(
                         vi.hsn, vi.gst_rate, vi.cgst_amount, vi.sgst_amount, vi.igst_amount, vi.ref_item_id,
                         vi.gross_amount, vi.discount_amount, vi.batch_no, vi.expiry_date,
                         vi.godown_id, COALESCE(fg.name, ''), vi.to_godown_id, COALESCE(tg.name, ''),
-                        vi.item_role, rv.id, rv.voucher_no, rv.voucher_type, vi.id
+                        vi.item_role, rv.id, rv.voucher_no, rv.voucher_type, vi.id,
+                        vi.to_item_id, vi.to_batch_no, vi.to_expiry_date, COALESCE(tsi.name, '')
                  FROM voucher_items vi
                  JOIN vouchers v ON v.id = vi.voucher_id
                  JOIN stock_items si ON si.id = vi.item_id
                  JOIN units u ON u.id = si.unit_id
                  LEFT JOIN godowns fg ON fg.id = vi.godown_id
                  LEFT JOIN godowns tg ON tg.id = vi.to_godown_id
+                 LEFT JOIN stock_items tsi ON tsi.id = vi.to_item_id
                  LEFT JOIN voucher_items rvi ON rvi.id = vi.ref_item_id
                  LEFT JOIN vouchers rv ON rv.id = rvi.voucher_id
                  WHERE v.company_id = ?1 AND v.date >= ?2 AND v.date <= ?3
@@ -5359,6 +5538,10 @@ pub fn list_vouchers_range(
                         ref_voucher_id: r.get(23)?,
                         ref_voucher_no: r.get(24)?,
                         ref_voucher_type: r.get(25)?,
+                        to_item_id: r.get(27)?,
+                        to_batch_no: r.get(28)?,
+                        to_expiry_date: r.get(29)?,
+                        to_item_name: r.get(30)?,
                     },
                 ))
             })
@@ -5582,6 +5765,15 @@ pub fn export_backup(conn: &Connection, backups_dir: &Path) -> Result<String, St
 /// manual backups or pre-restore copies. Returns None when there is nothing
 /// to back up yet.
 pub fn auto_backup(conn: &Connection, backups_dir: &Path, keep: usize) -> Result<Option<String>, String> {
+    auto_backup_with_detail(conn, backups_dir, keep, "Backup on exit")
+}
+
+fn auto_backup_with_detail(
+    conn: &Connection,
+    backups_dir: &Path,
+    keep: usize,
+    detail: &str,
+) -> Result<Option<String>, String> {
     let companies: i64 = conn
         .query_row("SELECT COUNT(*) FROM companies", [], |r| r.get(0))
         .map_err(db_err)?;
@@ -5619,8 +5811,55 @@ pub fn auto_backup(conn: &Connection, backups_dir: &Path, keep: usize) -> Result
     for (_, _, old) in autos.into_iter().skip(keep) {
         let _ = std::fs::remove_file(old);
     }
-    let _ = audit(conn, 0, "auto_backup", "database", None, "Backup on exit");
+    let _ = audit(conn, 0, "auto_backup", "database", None, detail);
     Ok(Some(path))
+}
+
+/// Backup on a timer while the app stays open. `hours` 0 means off.
+/// Writes a copy only when the newest auto backup is older than `hours`.
+pub fn scheduled_backup(
+    conn: &Connection,
+    backups_dir: &Path,
+    keep: usize,
+    hours: i64,
+) -> Result<Option<String>, String> {
+    if hours <= 0 {
+        return Ok(None);
+    }
+    let companies: i64 = conn
+        .query_row("SELECT COUNT(*) FROM companies", [], |r| r.get(0))
+        .map_err(db_err)?;
+    if companies == 0 {
+        return Ok(None);
+    }
+    let mut newest: Option<std::time::SystemTime> = None;
+    if let Ok(entries) = std::fs::read_dir(backups_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let name = match p.file_name().and_then(|n| n.to_str()) {
+                Some(n) if n.starts_with("ZledgerCraft-auto-") && n.ends_with(".db") => n.to_string(),
+                _ => continue,
+            };
+            let _ = name;
+            if let Ok(m) = entry.metadata().and_then(|m| m.modified()) {
+                if newest.map(|t| m > t).unwrap_or(true) {
+                    newest = Some(m);
+                }
+            }
+        }
+    }
+    let due_secs = (hours as u64) * 3600;
+    if let Some(t) = newest {
+        if let Ok(elapsed) = std::time::SystemTime::now().duration_since(t) {
+            if elapsed.as_secs() < due_secs {
+                return Ok(None);
+            }
+        }
+    }
+    auto_backup_with_detail(conn, backups_dir, keep, "Scheduled backup")
 }
 
 /// Default number of auto backups kept on exit.
@@ -6336,7 +6575,11 @@ pub fn list_import_files(imports_dir: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if let Some(stem) = name.strip_suffix(".csv") {
+        let lower = name.to_ascii_lowercase();
+        let stem = lower
+            .strip_suffix(".csv")
+            .or_else(|| lower.strip_suffix(".xlsx"));
+        if let Some(stem) = stem {
             if valid_file_stem(stem) {
                 out.push(name);
             }
@@ -6348,7 +6591,8 @@ pub fn list_import_files(imports_dir: &Path) -> Result<Vec<String>, String> {
 
 fn import_file_path(imports_dir: &Path, file_name: &str) -> Result<std::path::PathBuf, String> {
     let name = file_name.trim();
-    let stem = match name.strip_suffix(".csv") {
+    let lower = name.to_ascii_lowercase();
+    let stem = match lower.strip_suffix(".csv").or_else(|| lower.strip_suffix(".xlsx")) {
         Some(s) => s,
         None => return Err("Invalid file name.".into()),
     };
@@ -6451,9 +6695,22 @@ fn read_csv_table(
         return Err("Import file is too large (max 2 MB).".into());
     }
     let bytes = std::fs::read(&path).map_err(|e| format!("Cannot read import file: {}", e))?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| "Import file must be plain UTF-8 text.".to_string())?;
-    let table = parse_csv(&text)?;
+    let is_xlsx = file_name.trim().to_ascii_lowercase().ends_with(".xlsx");
+    let mut table = if is_xlsx {
+        crate::xlsx::read_first_sheet(&bytes)?
+    } else {
+        let text = String::from_utf8(bytes)
+            .map_err(|_| "Import file must be plain UTF-8 text.".to_string())?;
+        parse_csv(&text)?
+    };
+    // Excel sheets leave out empty trailing cells. Pad them to the widest row
+    // so the column count checks work like a CSV file.
+    if is_xlsx {
+        let max_cols = table.iter().map(|r| r.len()).max().unwrap_or(0);
+        for r in table.iter_mut() {
+            r.resize(max_cols, String::new());
+        }
+    }
     let header_raw = table
         .first()
         .ok_or_else(|| "The import file has no data rows.".to_string())?;
@@ -7249,6 +7506,17 @@ pub fn preview_bank_statement(
         });
     }
 
+    let candidates: Vec<BankStatementCandidate> = entries
+        .iter()
+        .map(|(id, vtype, vno, date, amount)| BankStatementCandidate {
+            entry_id: *id,
+            voucher_type: vtype.clone(),
+            voucher_no: *vno,
+            date: date.clone(),
+            amount: *amount,
+        })
+        .collect();
+
     Ok(BankStatementPreview {
         file_name: file_key,
         ledger_id,
@@ -7260,6 +7528,7 @@ pub fn preview_bank_statement(
         unmatched_rows,
         withdrawals,
         deposits,
+        candidates,
     })
 }
 
@@ -7269,6 +7538,7 @@ pub fn apply_bank_statement(
     company_id: i64,
     ledger_id: i64,
     file_name: &str,
+    manual_matches: &[BankStatementManualMatch],
 ) -> Result<BankStatementResult, String> {
     let prev = preview_bank_statement(conn, imports_dir, company_id, ledger_id, file_name)?;
     if prev.error_count > 0 {
@@ -7277,31 +7547,116 @@ pub fn apply_bank_statement(
             prev.error_count
         ));
     }
-    if prev.matched_rows == 0 {
-        return Err("No statement rows match uncleared bank entries. Nothing was changed.".into());
+    // Check the manual picks first. They win over the automatic 7-day match.
+    let mut manual_for_row: HashMap<i64, i64> = HashMap::new();
+    let mut manual_used: HashSet<i64> = HashSet::new();
+    for mm in manual_matches {
+        let row = prev
+            .rows
+            .iter()
+            .find(|r| r.row_number == mm.row_number)
+            .ok_or_else(|| format!("Row {} is not in this file.", mm.row_number))?;
+        if !row.error.is_empty() {
+            return Err(format!("Row {} has an error.", mm.row_number));
+        }
+        if row.already_applied {
+            return Err(format!("Row {} was already applied.", mm.row_number));
+        }
+        if manual_for_row.contains_key(&mm.row_number) {
+            return Err(format!("Row {} is matched more than once.", mm.row_number));
+        }
+        if !manual_used.insert(mm.entry_id) {
+            return Err("The same entry is matched to more than one statement row.".into());
+        }
+        let entry: Option<(i64, Option<i64>, i64, String, i64, String, i64)> = conn
+            .query_row(
+                "SELECT v.company_id, e.ledger_id, e.reconciled, v.voucher_type, v.voucher_no, v.date, e.amount
+                 FROM voucher_entries e JOIN vouchers v ON v.id = e.voucher_id WHERE e.id = ?1",
+                params![mm.entry_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_err)?;
+        let Some((cid, lid, reconciled, vtype, vno, _date, amount)) = entry else {
+            return Err(format!("Row {}: select a valid bank entry.", mm.row_number));
+        };
+        if cid != company_id || lid != Some(ledger_id) || reconciled != 0 {
+            return Err(format!(
+                "Row {}: select an uncleared entry of this bank ledger.",
+                mm.row_number
+            ));
+        }
+        let target = if row.deposit > 0 { row.deposit } else { -row.withdrawal };
+        if amount != target {
+            return Err(format!(
+                "Row {}: {} #{} has amount {}, which does not match the statement row.",
+                mm.row_number,
+                voucher_type_title(&vtype),
+                vno,
+                money(amount.abs())
+            ));
+        }
+        manual_for_row.insert(mm.row_number, mm.entry_id);
     }
-    let tx = conn.transaction().map_err(db_err)?;
-    let mut matched = 0i64;
-    let mut unmatched = 0i64;
+
+    // Effective matches: manual picks first, then automatic matches that do not
+    // reuse a picked entry.
+    let mut taken: HashSet<i64> = manual_used.clone();
+    let mut effective: Vec<(i64, String, i64)> = Vec::new();
     for r in &prev.rows {
-        if let Some(entry_id) = r.matched_entry_id {
-            tx.execute(
-                "UPDATE voucher_entries SET reconciled = 1, cleared_date = ?1 WHERE id = ?2 AND reconciled = 0",
-                params![r.date, entry_id],
-            )
-            .map_err(db_err)?;
-            tx.execute(
-                "INSERT OR IGNORE INTO bank_statement_applied
-                 (company_id, ledger_id, file_name, row_number, matched_entry_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![company_id, ledger_id, prev.file_name, r.row_number, entry_id],
-            )
-            .map_err(db_err)?;
-            matched += 1;
-        } else if !r.already_applied {
-            unmatched += 1;
+        if r.already_applied || !r.error.is_empty() {
+            continue;
+        }
+        if let Some(&id) = manual_for_row.get(&r.row_number) {
+            effective.push((r.row_number, r.date.clone(), id));
         }
     }
+    for r in &prev.rows {
+        if r.already_applied || !r.error.is_empty() || manual_for_row.contains_key(&r.row_number) {
+            continue;
+        }
+        if let Some(id) = r.matched_entry_id {
+            if taken.insert(id) {
+                effective.push((r.row_number, r.date.clone(), id));
+            }
+        }
+    }
+    if effective.is_empty() {
+        return Err("No statement rows match uncleared bank entries. Nothing was changed.".into());
+    }
+
+    let tx = conn.transaction().map_err(db_err)?;
+    for (row_number, date, entry_id) in &effective {
+        tx.execute(
+            "UPDATE voucher_entries SET reconciled = 1, cleared_date = ?1 WHERE id = ?2 AND reconciled = 0",
+            params![date, entry_id],
+        )
+        .map_err(db_err)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO bank_statement_applied
+             (company_id, ledger_id, file_name, row_number, matched_entry_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![company_id, ledger_id, prev.file_name, row_number, entry_id],
+        )
+        .map_err(db_err)?;
+    }
+    let matched = effective.len() as i64;
+    let done_rows: HashSet<i64> = effective.iter().map(|e| e.0).collect();
+    let unmatched = prev
+        .rows
+        .iter()
+        .filter(|r| r.error.is_empty() && !r.already_applied && !done_rows.contains(&r.row_number))
+        .count() as i64;
     audit(
         &tx,
         company_id,

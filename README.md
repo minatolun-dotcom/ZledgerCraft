@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.14.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.19.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -34,8 +34,8 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.14.0_amd64.AppImage
-./ZledgerCraft_2.14.0_amd64.AppImage
+chmod +x ZledgerCraft_2.19.0_amd64.AppImage
+./ZledgerCraft_2.19.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
@@ -46,7 +46,7 @@ If FUSE is not available on your machine, run:
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
 Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
-`.../exports/` and CSV imports are read from `.../imports/`.
+`.../exports/` and CSV/Excel imports are read from `.../imports/`.
 
 ## Quick start
 
@@ -311,8 +311,9 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
     outstanding and overdue amount, plus totals and total in words. Press `S`
     again or `Esc` to return to the bill list.
 - CSV import for ledgers and stock items:
-  - Put a `.csv` file in the app data `imports/` folder. The file name must use
-    only letters, digits, `-` and `_` (max 80) plus `.csv`.
+  - Put a `.csv` or `.xlsx` file in the app data `imports/` folder. The file
+    name must use only letters, digits, `-` and `_` (max 80) plus `.csv` or
+    `.xlsx`. For `.xlsx` the app reads the first sheet only.
   - In Masters > Ledgers or Stock Items press `I` (or **Import CSV**). Pick a
     file to see a preview table with one row per CSV row, its Action (New,
     Update or Error) and its errors.
@@ -398,15 +399,15 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.13.0: OFX/QIF/Excel statement import, cheque printing,
+Out of scope for 2.19.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
-feeds, Tally XML import, Excel (`.xlsx`) import, a custom print format editor,
+feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
 GST portal filing, e-invoice / e-way bill portal, income tax slab engine,
 gratuity, bonus act rules, employer PF/ESI contributions, payroll portal
 filing, multi-currency, job work, compound units, rate revision history, GST
-on charges, stock journal item reclassification, TDL scripting, cloud sync,
-multi-user over a network, mobile app, password recovery and signing keys.
+on charges, TDL scripting, cloud sync, multi-user over a network, mobile app,
+email or remote password reset, and signing keys.
 
 - Linux AppImage is the only built and tested package. Windows build steps are
   in `docs/WINDOWS_BUILD.md` but are not tested.
@@ -423,18 +424,27 @@ multi-user over a network, mobile app, password recovery and signing keys.
   first, then allows the save. Batch Summary marks expired batches. Expired
   batches are not blocked in the picker or written off automatically.
 - Charges are not split per item line and carry no GST.
-- Stock Journal only moves quantity between godowns for the same item. It
-  cannot turn one item into another.
+- Stock Journal moves stock between godowns for the same item, or changes one
+  item into another with **To Item**. A reclassified line moves the FIFO cost
+  of the source item to the destination item; the destination can be
+  batch-wise with its own batch and expiry. It does not post a ledger entry.
 - Instruments are free text plus a fixed type list. There is no cheque print
   format.
 - Bank reconciliation supports CSV statement import with simple auto-match
-  (same amount, direction and date within 7 days). There is no OFX/QIF/Excel
-  import, fuzzy narration match or manual match picker.
+  (same amount, direction and date within 7 days) and a manual **Match** picker
+  per statement row. A manual pick needs the same amount and direction and wins
+  over the automatic match. Statement import reads `.csv` or `.xlsx` (first
+  sheet) files. There is no OFX/QIF import or fuzzy narration match.
 - CSV export writes to the app data `exports/` folder. There is no save dialog.
-- CSV import reads only from the app data `imports/` folder. It creates new
-  masters, or updates existing ones by name when **Update existing masters** is
-  ticked. It does not delete or rename masters from CSV and does not import
-  Tally XML or Excel files.
+- CSV and Excel (`.xlsx`) import reads only from the app data `imports/`
+  folder. It creates new masters, or updates existing ones by name when
+  **Update existing masters** is ticked. It does not delete or rename masters
+  from a file and does not import Tally XML files. Excel import reads the first
+  sheet only and does not convert formulas or date serial numbers.
+- Auto backup runs on exit, and also every saved number of hours while the app
+  stays open (0 = off). A backup can be restored only from the app. Password
+  recovery uses a one-time code made in Users & Settings for your own account;
+  there is no email reset.
 - The invoice print view uses the webview print dialog. There is no saved PDF
   template or custom print format editor.
 - The lock date applies to vouchers only. Masters and company details are not
@@ -552,8 +562,8 @@ days 0).
 
 ## Bank statement import (2.2.0)
 
-- **Reports -> Bank Reconciliation -> I Import Statement** reads a `.csv`
-  file from the app data `imports/` folder. Columns: Date, Description,
+- **Reports -> Bank Reconciliation -> I Import Statement** reads a `.csv` or
+  `.xlsx` (first sheet) file from the app data `imports/` folder. Columns: Date, Description,
   Reference, Withdrawal, Deposit. Dates: YYYY-MM-DD, DD/MM/YYYY or
   DD-MM-YYYY.
 - Preview shows each row as Match (voucher) or No match. Deposit matches a
@@ -563,6 +573,24 @@ days 0).
   Matched entries get Cleared Date = statement date; one audit row records
   the file and counts. Applied rows are remembered per file and bank ledger:
   running the same file again shows them as Already applied.
+
+## Excel import (2.18.0)
+
+- Ledger import, stock item import and bank statement import read `.xlsx`
+  files as well as `.csv`. The app reads the first sheet; the first row is
+  the header. Shared strings, inline text, plain text, numbers and XML
+  escapes are read. Each row is checked with the same rules as CSV.
+- A file that is not a valid `.xlsx` file shows
+  `Not a valid Excel (.xlsx) file.`
+
+## Scheduled backup and recovery code (2.19.0)
+
+- **App Settings** has **Scheduled Backup (hours)**: 0 is off (backup on exit
+  only), 1 to 24 writes an auto backup when the newest auto backup is older
+  than that many hours. The app checks every minute while signed in.
+- **Users & Settings -> Create Recovery Code** makes a one-time code for your
+  own account and shows it once. Use **Forgot Password?** on the Sign In
+  screen with that code to set a new password. The code is cleared after use.
 
 ## Settings, role menus and polish (2.1.0)
 

@@ -414,3 +414,13 @@ export function Combobox({
 export function StateMessage({ text }: { text: string }) {
   return <div className="state-msg">{text}</div>;
 }
+
+// Text plus a small moving ring, so a wait is visible without a frozen screen.
+export function Loading({ text = "Loading..." }: { text?: string }) {
+  return (
+    <div className="state-msg loading" role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
+      {text}
+    </div>
+  );
+}

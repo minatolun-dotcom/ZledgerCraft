@@ -5,6 +5,7 @@ mod db;
 mod models;
 mod payroll;
 mod reports;
+mod xlsx;
 
 #[cfg(test)]
 mod tests;
@@ -44,6 +45,8 @@ pub fn run() {
             commands::update_user,
             commands::delete_user,
             commands::change_password,
+            commands::create_recovery_code,
+            commands::recover_password,
             commands::get_app_settings,
             commands::set_app_settings,
             commands::set_update_url,
@@ -117,6 +120,7 @@ pub fn run() {
             commands::apply_bank_statement,
             commands::export_csv,
             commands::backup_database,
+            commands::scheduled_backup,
             commands::backup_database_encrypted,
             commands::restore_encrypted_backup,
             commands::list_backups,

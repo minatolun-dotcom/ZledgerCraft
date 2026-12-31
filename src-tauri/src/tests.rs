@@ -3198,6 +3198,164 @@ fn csv_import_ledgers_preview_imports_and_is_all_or_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn write_stored_zip(path: &std::path::Path, files: &[(&str, &str)]) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, text) in files {
+        let name_b = name.as_bytes();
+        let data = text.as_bytes();
+        let mut crc = flate2::Crc::new();
+        crc.update(data);
+        let sum = crc.sum();
+        let local_off = out.len() as u32;
+        out.extend_from_slice(b"PK\x03\x04");
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&sum.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name_b);
+        out.extend_from_slice(data);
+        central.extend_from_slice(b"PK\x01\x02");
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&sum.to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&local_off.to_le_bytes());
+        central.extend_from_slice(name_b);
+    }
+    let cd_off = out.len() as u32;
+    let cd_size = central.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_off.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    std::fs::write(path, out).unwrap();
+}
+
+fn xlsx_book_files(sheet_xml: &str, shared_xml: &str) -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "xl/workbook.xml",
+            "<?xml version=\"1.0\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>".to_string(),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>".to_string(),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            sheet_xml.to_string(),
+        ),
+        ("xl/sharedStrings.xml", shared_xml.to_string()),
+    ]
+}
+
+#[test]
+fn xlsx_import_reads_first_sheet() {
+    let mut f = setup();
+    let dir = temp_import_dir("xlsx");
+    let strings = [
+        "Name",
+        "Group",
+        "Opening Balance",
+        "GSTIN",
+        "State",
+        "GST Tax Type",
+        "Address",
+        "Credit Days",
+        "Bank Name",
+        "Bank Account",
+        "Bank IFSC",
+        "Bank Branch",
+        "Interest Rate %",
+        "Grace Days",
+        "Excel Trader",
+        "Sundry Debtors",
+        "Maharashtra",
+        "Goods & Services",
+        "Note & Co",
+    ];
+    let shared_xml = format!(
+        "<?xml version=\"1.0\"?><sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{}</sst>",
+        strings
+            .iter()
+            .map(|s| format!("<si><t>{}</t></si>", s.replace('&', "&amp;")))
+            .collect::<String>()
+    );
+    let mut header_cells = String::new();
+    for (i, _) in strings.iter().take(14).enumerate() {
+        let col = (b'A' + i as u8) as char;
+        header_cells.push_str(&format!("<c r=\"{}1\" t=\"s\"><v>{}</v></c>", col, i));
+    }
+    let sheet_xml = format!(
+        "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">{}</row><row r=\"2\"><c r=\"A2\" t=\"s\"><v>14</v></c><c r=\"B2\" t=\"s\"><v>15</v></c><c r=\"C2\"><v>100.5</v></c><c r=\"E2\" t=\"s\"><v>16</v></c><c r=\"G2\" t=\"s\"><v>17</v></c><c r=\"H2\"><v>30</v></c><c r=\"J2\" t=\"s\"><v>18</v></c></row></sheetData></worksheet>",
+        header_cells
+    );
+    let files = xlsx_book_files(&sheet_xml, &shared_xml);
+    let refs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    write_stored_zip(&dir.join("ledgers.xlsx"), &refs);
+
+    let listed = core::list_import_files(&dir).unwrap();
+    assert!(listed.contains(&"ledgers.xlsx".to_string()));
+    let prev = core::preview_import(&f.conn, &dir, f.company.id, "ledgers", "ledgers.xlsx", false).unwrap();
+    assert_eq!(prev.error_count, 0, "{:?}", prev.rows);
+    assert_eq!(prev.rows[0].values[0], "Excel Trader");
+    assert_eq!(prev.rows[0].values[4], "Maharashtra");
+    let res = core::import_masters(&mut f.conn, &dir, f.company.id, "ledgers", "ledgers.xlsx", false).unwrap();
+    assert_eq!(res.imported, 1);
+    let ledgers = core::list_ledgers(&f.conn, f.company.id).unwrap();
+    let l = ledgers.iter().find(|l| l.name == "Excel Trader").unwrap();
+    assert_eq!(l.opening_balance, 10_050);
+    assert_eq!(l.state, "Maharashtra");
+    assert_eq!(l.address, "Goods & Services");
+    assert_eq!(l.credit_days, 30);
+    assert_eq!(l.bank_account, "Note & Co");
+
+    // Inline strings work too (stock item sheet).
+    let stock_sheet = "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Name</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>Stock Group</t></is></c><c r=\"C1\" t=\"inlineStr\"><is><t>Unit</t></is></c><c r=\"D1\" t=\"inlineStr\"><is><t>Opening Qty</t></is></c><c r=\"E1\" t=\"inlineStr\"><is><t>Opening Rate</t></is></c><c r=\"F1\" t=\"inlineStr\"><is><t>HSN</t></is></c><c r=\"G1\" t=\"inlineStr\"><is><t>GST Rate</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Excel Item</t></is></c><c r=\"B2\" t=\"inlineStr\"><is><t>Primary</t></is></c><c r=\"C2\" t=\"inlineStr\"><is><t>Nos</t></is></c><c r=\"D2\"><v>3</v></c><c r=\"E2\"><v>12.25</v></c><c r=\"F2\" t=\"inlineStr\"><is><t>8471</t></is></c><c r=\"G2\"><v>18</v></c></row></sheetData></worksheet>";
+    let files = xlsx_book_files(stock_sheet, "<?xml version=\"1.0\"?><sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"></sst>");
+    let refs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    write_stored_zip(&dir.join("items.xlsx"), &refs);
+    let prev = core::preview_import(&f.conn, &dir, f.company.id, "stock_items", "items.xlsx", false).unwrap();
+    assert_eq!(prev.error_count, 0, "{:?}", prev.rows);
+    let res = core::import_masters(&mut f.conn, &dir, f.company.id, "stock_items", "items.xlsx", false).unwrap();
+    assert_eq!(res.imported, 1);
+    let items = core::list_stock_items(&f.conn, f.company.id).unwrap();
+    let item = items.iter().find(|i| i.name == "Excel Item").unwrap();
+    assert_eq!(item.opening_qty, 3.0);
+    assert_eq!(item.opening_rate, 1_225);
+    assert_eq!(item.hsn, "8471");
+    assert_eq!(item.gst_rate, 18.0);
+
+    // A broken file gives a clear error.
+    std::fs::write(dir.join("bad.xlsx"), b"not a zip").unwrap();
+    let err = core::preview_import(&f.conn, &dir, f.company.id, "ledgers", "bad.xlsx", false).unwrap_err();
+    assert_eq!(err, "Not a valid Excel (.xlsx) file.");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn csv_import_stock_items_validate_and_import() {
     let mut f = setup();
@@ -4536,6 +4694,225 @@ fn stock_journal_moves_between_godowns() {
     .unwrap();
     core::delete_godown(&mut f.conn, temp.id).unwrap();
     assert_eq!(core::list_godowns(&f.conn, f.company.id).unwrap().len(), 2);
+}
+
+#[test]
+fn stock_journal_reclassifies_item_at_fifo_cost() {
+    let mut f = setup();
+    let purchases = ledger(&mut f, "Purchases", "purchase_accounts", 0);
+    let supplier = ledger(&mut f, "Sharma Suppliers", "sundry_creditors", 0);
+    let mouse = item_ext(&mut f, "Mouse", 0.0, 0, None, Some(0.0));
+    let pro = item_ext(&mut f, "Mouse Pro", 0.0, 0, None, Some(0.0));
+    let main = core::list_godowns(&f.conn, f.company.id).unwrap()[0].id;
+    purchase(
+        &mut f,
+        "2026-04-05",
+        supplier,
+        purchases,
+        vec![ItemInput {
+            item_id: mouse,
+            qty: 10.0,
+            rate: 5_000,
+            godown_id: Some(main),
+            ..Default::default()
+        }],
+    );
+
+    // Reclassify 4 Mouse into 4 Mouse Pro in the same godown, at the Mouse FIFO cost.
+    let sj = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "stock_journal".into(),
+            date: "2026-04-08".into(),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 4.0,
+                godown_id: Some(main),
+                to_godown_id: Some(main),
+                to_item_id: Some(pro),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(sj.items[0].to_item_id, Some(pro));
+    assert_eq!(sj.items[0].amount, 20_000);
+
+    let sum = reports::stock_summary(&f.conn, f.company.id, "2026-04-08").unwrap();
+    let m = sum.rows.iter().find(|r| r.name == "Mouse").unwrap();
+    let p = sum.rows.iter().find(|r| r.name == "Mouse Pro").unwrap();
+    assert_eq!(m.closing_qty, 6.0);
+    assert_eq!(m.closing_value, 30_000);
+    assert_eq!(p.closing_qty, 4.0);
+    assert_eq!(p.in_qty, 4.0);
+    assert_eq!(p.closing_value, 20_000);
+    assert_eq!(sum.total_closing_value, 50_000);
+
+    // The destination item keeps its cost layer: selling 2 gives 10,000 out.
+    let sales = ledger(&mut f, "Sales", "sales_accounts", 0);
+    let party = ledger(&mut f, "Ramesh Traders", "sundry_debtors", 0);
+    let sale = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "sales".into(),
+            date: "2026-04-09".into(),
+            party_ledger_id: Some(party),
+            item_ledger_id: Some(sales),
+            items: Some(vec![ItemInput { item_id: pro, qty: 2.0, rate: 7_000, ..Default::default() }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(sale.taxable_value, 14_000);
+    let sum = reports::stock_summary(&f.conn, f.company.id, "2026-04-09").unwrap();
+    let p = sum.rows.iter().find(|r| r.name == "Mouse Pro").unwrap();
+    assert_eq!(p.closing_qty, 2.0);
+    assert_eq!(p.closing_value, 10_000);
+
+    // Not enough source stock is refused.
+    let err = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "stock_journal".into(),
+            date: "2026-04-10".into(),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 7.0,
+                godown_id: Some(main),
+                to_godown_id: Some(main),
+                to_item_id: Some(pro),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, "Not enough stock of 'Mouse' in Main.");
+
+    // A non batch-wise destination refuses batch details.
+    let err = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "stock_journal".into(),
+            date: "2026-04-10".into(),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 1.0,
+                godown_id: Some(main),
+                to_godown_id: Some(main),
+                to_item_id: Some(pro),
+                to_batch_no: Some("X1".into()),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, "Item 'Mouse Pro' is not batch-wise.");
+
+    // Batch-wise destination needs a batch and gets its own layer.
+    let tablet = batch_item(&mut f, "Tablet", "", 0.0);
+    let tablet_pro = batch_item(&mut f, "Tablet Pro", "", 0.0);
+    purchase(
+        &mut f,
+        "2026-04-05",
+        supplier,
+        purchases,
+        vec![ItemInput {
+            item_id: tablet,
+            qty: 5.0,
+            rate: 1_000,
+            batch_no: Some("B1".into()),
+            expiry_date: Some("2027-06-30".into()),
+            godown_id: Some(main),
+            ..Default::default()
+        }],
+    );
+    let err = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "stock_journal".into(),
+            date: "2026-04-11".into(),
+            items: Some(vec![ItemInput {
+                item_id: tablet,
+                qty: 2.0,
+                batch_no: Some("B1".into()),
+                expiry_date: Some("2027-06-30".into()),
+                godown_id: Some(main),
+                to_godown_id: Some(main),
+                to_item_id: Some(tablet_pro),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, "Enter a batch number for 'Tablet Pro'.");
+    core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "stock_journal".into(),
+            date: "2026-04-11".into(),
+            items: Some(vec![ItemInput {
+                item_id: tablet,
+                qty: 2.0,
+                batch_no: Some("B1".into()),
+                expiry_date: Some("2027-06-30".into()),
+                godown_id: Some(main),
+                to_godown_id: Some(main),
+                to_item_id: Some(tablet_pro),
+                to_batch_no: Some("TP1".into()),
+                to_expiry_date: Some("2027-12-31".into()),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let batches = reports::batch_summary(&f.conn, f.company.id, "2026-04-11").unwrap();
+    let tp = batches
+        .rows
+        .iter()
+        .find(|r| r.item_name == "Tablet Pro" && r.batch_no == "TP1")
+        .unwrap();
+    assert_eq!(tp.closing_qty, 2.0);
+    assert_eq!(tp.closing_value, 2_000);
+    assert_eq!(tp.expiry_date, "2027-12-31");
+    let tb = batches
+        .rows
+        .iter()
+        .find(|r| r.item_name == "Tablet" && r.batch_no == "B1")
+        .unwrap();
+    assert_eq!(tb.closing_qty, 3.0);
+    assert_eq!(tb.closing_value, 3_000);
+
+    // The expired-batch warning also covers the destination batch.
+    let rows = core::stock_journal_expired_batches(
+        &f.conn,
+        f.company.id,
+        "2028-01-01",
+        &[ItemInput {
+            item_id: tablet,
+            qty: 1.0,
+            batch_no: Some("B1".into()),
+            expiry_date: Some("2027-06-30".into()),
+            godown_id: Some(main),
+            to_godown_id: Some(main),
+            to_item_id: Some(tablet_pro),
+            to_batch_no: Some("TP1".into()),
+            to_expiry_date: Some("2027-12-31".into()),
+            ..Default::default()
+        }],
+    )
+    .unwrap();
+    assert!(rows.iter().any(|r| r.item_name == "Tablet Pro" && r.batch_no == "TP1"));
 }
 
 #[test]
@@ -6100,28 +6477,148 @@ fn old_database_without_users_gets_owner_and_keeps_data() {
 }
 
 #[test]
+fn scheduled_backup_runs_when_due() {
+    let f = setup();
+    let dir = temp_import_dir("schedbak");
+    // Off (0 hours) writes nothing.
+    assert!(core::scheduled_backup(&f.conn, &dir, 2, 0).unwrap().is_none());
+    let count = || {
+        std::fs::read_dir(&dir)
+            .map(|it| {
+                it.flatten()
+                    .filter(|e| {
+                        e.file_name().to_string_lossy().starts_with("ZledgerCraft-auto-")
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    assert_eq!(count(), 0);
+    // First run has no old backup, so it writes one now.
+    let first = core::scheduled_backup(&f.conn, &dir, 2, 24).unwrap();
+    assert!(first.is_some());
+    assert_eq!(count(), 1);
+    // Not due again straight away.
+    assert!(core::scheduled_backup(&f.conn, &dir, 2, 24).unwrap().is_none());
+    assert_eq!(count(), 1);
+    // Make the copy old enough, then it runs again.
+    let path = std::path::PathBuf::from(first.unwrap());
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600))
+        .unwrap();
+    drop(file);
+    let second = core::scheduled_backup(&f.conn, &dir, 2, 24).unwrap();
+    assert!(second.is_some());
+    assert_eq!(count(), 2);
+    let detail: String = f
+        .conn
+        .query_row(
+            "SELECT detail FROM audit_log WHERE action = 'auto_backup' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(detail, "Scheduled backup");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recovery_code_resets_password_once() {
+    let mut conn = db::open_in_memory().unwrap();
+    auth::set_current_user("Asha");
+    let owner = auth::setup_owner(
+        &mut conn,
+        &LoginInput {
+            name: "Asha".into(),
+            password: "secret123".into(),
+        },
+    )
+    .unwrap();
+    // No code yet: recovery fails.
+    let err = auth::recover_password(&mut conn, "Asha", "AAAA-BBBB-CCCC-DDDD", "newpass12").unwrap_err();
+    assert_eq!(err, "Wrong user name or recovery code.");
+
+    let code = auth::create_recovery_code(&conn, owner.id).unwrap();
+    assert_eq!(code.len(), 19, "{}", code);
+    // The plain code is not stored.
+    let stored: (String, String) = conn
+        .query_row(
+            "SELECT recovery_hash, recovery_salt FROM users WHERE id = ?1",
+            rusqlite::params![owner.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(!stored.0.is_empty() && !stored.0.contains(&code));
+    assert!(!stored.1.is_empty());
+
+    // Wrong code does not change the password.
+    let err = auth::recover_password(&mut conn, "Asha", "XXXX-XXXX-XXXX-XXXX", "newpass12").unwrap_err();
+    assert_eq!(err, "Wrong user name or recovery code.");
+    // Short password is rejected.
+    let err = auth::recover_password(&mut conn, "Asha", &code, "abc").unwrap_err();
+    assert!(err.contains("at least"), "{}", err);
+
+    // Lower case and no dashes also work.
+    let plain = code.replace('-', "").to_lowercase();
+    auth::recover_password(&mut conn, "Asha", &plain, "newpass12").unwrap();
+    let old = auth::login(
+        &conn,
+        &LoginInput {
+            name: "Asha".into(),
+            password: "secret123".into(),
+        },
+    );
+    assert!(old.is_err());
+    let ok = auth::login(
+        &conn,
+        &LoginInput {
+            name: "Asha".into(),
+            password: "newpass12".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(ok.name, "Asha");
+    // The code is one-time only.
+    let err = auth::recover_password(&mut conn, "Asha", &code, "another12").unwrap_err();
+    assert_eq!(err, "Wrong user name or recovery code.");
+    let action: String = conn
+        .query_row(
+            "SELECT action FROM audit_log WHERE action = 'recover_password' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(action, "recover_password");
+}
+
+#[test]
 fn app_settings_limits_and_idle_check() {
     let conn = db::open_in_memory().unwrap();
     let defaults = auth::app_settings(&conn).unwrap();
     assert_eq!(defaults.idle_minutes, 15);
     assert_eq!(defaults.auto_backup_keep, 5);
 
-    let err = auth::set_app_settings(&conn, 4, 5).unwrap_err();
+    assert_eq!(defaults.auto_backup_hours, 0);
+    let err = auth::set_app_settings(&conn, 4, 5, 0).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 121, 5).unwrap_err();
+    let err = auth::set_app_settings(&conn, 121, 5, 0).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 0).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 0, 0).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 21).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 21, 0).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
+    let err = auth::set_app_settings(&conn, 15, 5, 25).unwrap_err();
+    assert!(err.contains("between 0 and 24"), "{}", err);
 
     auth::set_current_user("Asha");
-    let saved = auth::set_app_settings(&conn, 30, 8).unwrap();
+    let saved = auth::set_app_settings(&conn, 30, 8, 4).unwrap();
     assert_eq!(saved.idle_minutes, 30);
     assert_eq!(saved.auto_backup_keep, 8);
+    assert_eq!(saved.auto_backup_hours, 4);
     let again = auth::app_settings(&conn).unwrap();
     assert_eq!(again.idle_minutes, 30);
     assert_eq!(again.auto_backup_keep, 8);
+    assert_eq!(again.auto_backup_hours, 4);
     let audit: (String, String) = conn
         .query_row(
             "SELECT user_name, detail FROM audit_log WHERE action = 'set' AND entity = 'setting' ORDER BY id DESC LIMIT 1",
@@ -6197,11 +6694,11 @@ fn bank_statement_csv_import_previews_matches_and_refuses_errors() {
     assert_eq!(bad_prev.error_count, 2);
     assert!(bad_prev.rows[0].error.contains("valid date"), "{}", bad_prev.rows[0].error);
     assert!(bad_prev.rows[1].error.contains("only one"), "{}", bad_prev.rows[1].error);
-    let err = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "bad.csv").unwrap_err();
+    let err = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "bad.csv", &[]).unwrap_err();
     assert!(err.contains("row error"), "{}", err);
 
     // Apply marks both matched entries cleared on the statement dates and writes one audit row.
-    let res = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "stmt.csv").unwrap();
+    let res = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "stmt.csv", &[]).unwrap();
     assert_eq!(res.total_rows, 4);
     assert_eq!(res.matched, 2);
     assert_eq!(res.unmatched, 2);
@@ -6232,12 +6729,102 @@ fn bank_statement_csv_import_previews_matches_and_refuses_errors() {
     assert!(again.rows[1].already_applied);
     assert!(!again.rows[2].already_applied);
     assert!(!again.rows[3].already_applied);
-    let err = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "stmt.csv").unwrap_err();
+    let err = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "stmt.csv", &[]).unwrap_err();
     assert!(err.contains("Nothing was changed"), "{}", err);
 
     // Non-bank ledger is refused.
     let err = core::preview_bank_statement(&f.conn, &dir, f.company.id, rent, "stmt.csv").unwrap_err();
     assert_eq!(err, "Select a bank ledger.");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bank_statement_manual_match_picks_entry() {
+    let mut f = setup();
+    let bank = ledger(&mut f, "Bank", "bank", 100_000);
+    let customer = ledger_with(&mut f, "Customer", "sundry_debtors", 0, None, None).unwrap().id;
+    let rent = ledger(&mut f, "Rent", "indirect_expenses", 0);
+    let rec = accounting(&mut f, "receipt", "2026-04-10", vec![(bank, 50_000), (customer, -50_000)]).unwrap();
+    let pay1 = accounting(&mut f, "payment", "2026-04-15", vec![(rent, 20_000), (bank, -20_000)]).unwrap();
+    let pay2 = accounting(&mut f, "payment", "2026-04-18", vec![(rent, 20_000), (bank, -20_000)]).unwrap();
+    let rec_entry = bank_entry_id(&f.conn, rec.id, bank);
+    let pay1_entry = bank_entry_id(&f.conn, pay1.id, bank);
+    let pay2_entry = bank_entry_id(&f.conn, pay2.id, bank);
+    let customer_entry: i64 = f
+        .conn
+        .query_row(
+            "SELECT id FROM voucher_entries WHERE voucher_id = ?1 AND ledger_id = ?2",
+            rusqlite::params![rec.id, customer],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let dir = temp_import_dir("bankmanual");
+    let header = "Date,Description,Reference,Withdrawal,Deposit";
+    // A withdrawal 8+ days after the nearest same-amount payment: no automatic match.
+    let csv = format!("{}\n30/04/2026,Old rent paid,CHQ88,200,\n", header);
+    std::fs::write(dir.join("stmt.csv"), &csv).unwrap();
+    let prev = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "stmt.csv").unwrap();
+    assert_eq!(prev.matched_rows, 0);
+    assert_eq!(prev.unmatched_rows, 1);
+    assert_eq!(prev.candidates.len(), 3);
+    assert!(prev.candidates.iter().any(|c| c.entry_id == pay2_entry));
+    assert_eq!(prev.candidates.iter().find(|c| c.entry_id == pay2_entry).unwrap().amount, -20_000);
+
+    // A wrong amount is refused.
+    let err = core::apply_bank_statement(
+        &mut f.conn,
+        &dir,
+        f.company.id,
+        bank,
+        "stmt.csv",
+        &[BankStatementManualMatch { row_number: 2, entry_id: rec_entry }],
+    )
+    .unwrap_err();
+    assert!(err.contains("does not match the statement row"), "{}", err);
+    // An entry of another ledger is refused.
+    let err = core::apply_bank_statement(
+        &mut f.conn,
+        &dir,
+        f.company.id,
+        bank,
+        "stmt.csv",
+        &[BankStatementManualMatch { row_number: 2, entry_id: customer_entry }],
+    )
+    .unwrap_err();
+    assert_eq!(err, "Row 2: select an uncleared entry of this bank ledger.");
+    // A missing entry is refused.
+    let err = core::apply_bank_statement(
+        &mut f.conn,
+        &dir,
+        f.company.id,
+        bank,
+        "stmt.csv",
+        &[BankStatementManualMatch { row_number: 2, entry_id: 999_999 }],
+    )
+    .unwrap_err();
+    assert_eq!(err, "Row 2: select a valid bank entry.");
+    // Nothing changed by the refused calls.
+    let rep = reports::bank_reconciliation(&f.conn, f.company.id, bank, "2026-04-30").unwrap();
+    assert!(rep.rows.iter().all(|r| !r.reconciled));
+
+    // The manual pick marks that entry cleared on the statement date only.
+    let res = core::apply_bank_statement(
+        &mut f.conn,
+        &dir,
+        f.company.id,
+        bank,
+        "stmt.csv",
+        &[BankStatementManualMatch { row_number: 2, entry_id: pay2_entry }],
+    )
+    .unwrap();
+    assert_eq!(res.matched, 1);
+    assert_eq!(res.unmatched, 0);
+    let rep = reports::bank_reconciliation(&f.conn, f.company.id, bank, "2026-04-30").unwrap();
+    let r2 = rep.rows.iter().find(|r| r.entry_id == pay2_entry).unwrap();
+    assert!(r2.reconciled);
+    assert_eq!(r2.cleared_date, "2026-04-30");
+    assert!(!rep.rows.iter().find(|r| r.entry_id == pay1_entry).unwrap().reconciled);
+    assert!(!rep.rows.iter().find(|r| r.entry_id == rec_entry).unwrap().reconciled);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

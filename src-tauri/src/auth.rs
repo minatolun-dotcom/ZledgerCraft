@@ -485,6 +485,116 @@ pub fn change_password(
     Ok(())
 }
 
+// ---------------- Recovery code ----------------
+
+const RECOVERY_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+fn new_recovery_code() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut seed = String::new();
+    for i in 0..4 {
+        let mut h = Sha256::new();
+        h.update(format!("recovery-{}-{}-{}-{}", nanos, std::process::id(), c, i).as_bytes());
+        seed.push_str(&format!("{:x}", h.finalize()));
+    }
+    let bytes = seed.as_bytes();
+    let mut out = String::new();
+    for i in 0..16 {
+        if i > 0 && i % 4 == 0 {
+            out.push('-');
+        }
+        out.push(RECOVERY_ALPHABET[(bytes[i] as usize) % RECOVERY_ALPHABET.len()] as char);
+    }
+    out
+}
+
+fn normalize_recovery(input: &str) -> String {
+    input
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
+/// Make a new one-time recovery code for a user and return it in plain text.
+/// Only the hash is stored.
+pub fn create_recovery_code(conn: &Connection, user_id: i64) -> Result<String, String> {
+    let actor = current_user();
+    let user = find_user(conn, user_id)?;
+    let code = new_recovery_code();
+    let salt = new_salt();
+    let hash = hash_password(&normalize_recovery(&code), &salt);
+    conn.execute(
+        "UPDATE users SET recovery_hash = ?1, recovery_salt = ?2 WHERE id = ?3",
+        params![hash, salt, user_id],
+    )
+    .map_err(db_err)?;
+    log_event(
+        conn,
+        &actor,
+        "create_recovery_code",
+        "user",
+        Some(user_id),
+        &format!("Recovery code for '{}'", user.name),
+    )?;
+    Ok(code)
+}
+
+/// Set a new password with a one-time recovery code. The code is cleared after use.
+pub fn recover_password(
+    conn: &mut Connection,
+    name: &str,
+    code: &str,
+    new_password: &str,
+) -> Result<(), String> {
+    let n = name.trim();
+    if n.is_empty() || code.trim().is_empty() {
+        return Err("Enter your user name and recovery code.".into());
+    }
+    let row: Option<(i64, String, String, String, i64)> = conn
+        .query_row(
+            "SELECT id, name, recovery_hash, recovery_salt, active FROM users WHERE name = ?1",
+            params![n],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .map_err(db_err)?;
+    let (id, real_name, hash, salt, active) = match row {
+        Some(v) => v,
+        None => return Err("Wrong user name or recovery code.".into()),
+    };
+    if hash.is_empty() || !verify_password(&normalize_recovery(code), &salt, &hash) {
+        return Err("Wrong user name or recovery code.".into());
+    }
+    if active == 0 {
+        return Err("This user is switched off. Ask the owner to turn it on.".into());
+    }
+    check_password(new_password)?;
+    let fresh_salt = new_salt();
+    let fresh_hash = hash_password(new_password, &fresh_salt);
+    let tx = conn.transaction().map_err(db_err)?;
+    tx.execute(
+        "UPDATE users SET password_hash = ?1, password_salt = ?2, recovery_hash = '', recovery_salt = '' WHERE id = ?3",
+        params![fresh_hash, fresh_salt, id],
+    )
+    .map_err(db_err)?;
+    log_event(
+        &tx,
+        &real_name,
+        "recover_password",
+        "user",
+        Some(id),
+        &format!("Password reset with recovery code for '{}'", real_name),
+    )?;
+    tx.commit().map_err(db_err)?;
+    Ok(())
+}
+
 // ---------------- App settings and update check ----------------
 
 pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, String> {
@@ -564,6 +674,8 @@ pub const MAX_IDLE_MINUTES: i64 = 120;
 pub const DEFAULT_AUTO_BACKUP_KEEP: i64 = 5;
 pub const MIN_AUTO_BACKUP_KEEP: i64 = 1;
 pub const MAX_AUTO_BACKUP_KEEP: i64 = 20;
+pub const DEFAULT_AUTO_BACKUP_HOURS: i64 = 0;
+pub const MAX_AUTO_BACKUP_HOURS: i64 = 24;
 
 pub fn idle_minutes(conn: &Connection) -> Result<i64, String> {
     let v = get_setting(conn, "idle_minutes")?
@@ -587,10 +699,23 @@ pub fn auto_backup_keep(conn: &Connection) -> Result<i64, String> {
     }
 }
 
+/// Hours between backups while the app stays open. 0 means on exit only.
+pub fn auto_backup_hours(conn: &Connection) -> Result<i64, String> {
+    let v = get_setting(conn, "auto_backup_hours")?
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .unwrap_or(DEFAULT_AUTO_BACKUP_HOURS);
+    if (0..=MAX_AUTO_BACKUP_HOURS).contains(&v) {
+        Ok(v)
+    } else {
+        Ok(DEFAULT_AUTO_BACKUP_HOURS)
+    }
+}
+
 pub fn app_settings(conn: &Connection) -> Result<AppSettings, String> {
     Ok(AppSettings {
         idle_minutes: idle_minutes(conn)?,
         auto_backup_keep: auto_backup_keep(conn)?,
+        auto_backup_hours: auto_backup_hours(conn)?,
     })
 }
 
@@ -598,6 +723,7 @@ pub fn set_app_settings(
     conn: &Connection,
     idle: i64,
     keep: i64,
+    hours: i64,
 ) -> Result<AppSettings, String> {
     let actor = current_user();
     if !(MIN_IDLE_MINUTES..=MAX_IDLE_MINUTES).contains(&idle) {
@@ -612,19 +738,30 @@ pub fn set_app_settings(
             MIN_AUTO_BACKUP_KEEP, MAX_AUTO_BACKUP_KEEP
         ));
     }
+    if !(0..=MAX_AUTO_BACKUP_HOURS).contains(&hours) {
+        return Err(format!(
+            "Scheduled backup hours must be between 0 and {} (0 is off).",
+            MAX_AUTO_BACKUP_HOURS
+        ));
+    }
     set_setting(conn, "idle_minutes", &idle.to_string())?;
     set_setting(conn, "auto_backup_keep", &keep.to_string())?;
+    set_setting(conn, "auto_backup_hours", &hours.to_string())?;
     log_event(
         conn,
         &actor,
         "set",
         "setting",
         None,
-        &format!("Idle lock {} min, keep {} auto backups", idle, keep),
+        &format!(
+            "Idle lock {} min, keep {} auto backups, scheduled backup every {} h",
+            idle, keep, hours
+        ),
     )?;
     Ok(AppSettings {
         idle_minutes: idle,
         auto_backup_keep: keep,
+        auto_backup_hours: hours,
     })
 }
 

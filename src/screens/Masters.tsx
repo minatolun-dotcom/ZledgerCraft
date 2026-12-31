@@ -14,7 +14,7 @@ import {
   type Unit,
   type VoucherPrefix,
 } from "../api";
-import { Combobox, Modal, Screen, isTyping, useGlobalKeys } from "../components";
+import { Combobox, Loading, Modal, Screen, isTyping, useGlobalKeys } from "../components";
 import { confirmDialog } from "../confirm";
 import { amountTooLarge, drCr, formatPaise, formatQty, formatRateBp, parseAmount, parseQty, parseRateBp } from "../format";
 import { GST_RATES, INDIAN_STATES, gstTypeLabel } from "../gst";
@@ -122,12 +122,22 @@ export default function Masters(props: BaseProps) {
         { key: "Esc", label: "Back" },
       ]}
     >
-      <ul className="menu">
+      <ul className="menu" role="listbox" aria-label="Masters">
         {items.map((it, i) => (
           <li
             key={it.key}
+            role="option"
+            aria-selected={i === sel}
+            tabIndex={0}
             className={i === sel ? "sel" : ""}
+            onFocus={() => setSel(i)}
             onClick={() => setSel(i)}
+            onKeyDown={(e) => {
+              if (e.key === " ") {
+                e.preventDefault();
+                setSub(it.sub);
+              }
+            }}
             onDoubleClick={() => setSub(it.sub)}
           >
             <span className="key">{it.key}</span>
@@ -489,8 +499,8 @@ function ImportModal({
         <div className="state-msg" style={{ marginTop: 0 }}>
           Folder: <b>{list?.dir ?? "..."}</b>
           <br />
-          Columns: {expected}. First row is the header. If any row has an error, nothing is
-          imported.
+          Use a .csv or .xlsx file (first sheet). Columns: {expected}. First row is the header.
+          If any row has an error, nothing is imported.
           {kind === "ledgers" && (
             <>
               {" "}The old 12-column header without Interest Rate % and Grace Days is also
@@ -528,14 +538,15 @@ function ImportModal({
           ))}
           {list && list.files.length === 0 && (
             <span className="state-msg" style={{ marginTop: 0 }}>
-              No CSV files in the imports folder. Put a .csv file in the folder shown above.
+              No .csv or .xlsx files in the imports folder. Put a .csv or .xlsx file in the
+              folder shown above.
             </span>
           )}
           <button onClick={() => void refresh()} disabled={busy}>
             Refresh List
           </button>
         </div>
-        {loading && <div className="state-msg">Loading preview...</div>}
+        {loading && <Loading text="Loading preview..." />}
         {preview && (
           <>
             <div className="summary-chips">

@@ -217,6 +217,15 @@ pub struct ItemInput {
     /// Stock journal destination godown.
     #[serde(default)]
     pub to_godown_id: Option<i64>,
+    /// Stock journal destination item. None or same as item_id = same item move.
+    #[serde(default)]
+    pub to_item_id: Option<i64>,
+    /// Stock journal destination batch (batch-wise destination item only).
+    #[serde(default)]
+    pub to_batch_no: Option<String>,
+    /// Stock journal destination expiry date (batch-wise destination item only).
+    #[serde(default)]
+    pub to_expiry_date: Option<String>,
     /// Manufacturing journal role: "produce" or "consume".
     #[serde(default)]
     pub item_role: Option<String>,
@@ -308,6 +317,10 @@ pub struct VoucherItemView {
     pub to_godown_id: Option<i64>,
     pub to_godown_name: String,
     pub item_role: String,
+    pub to_item_id: Option<i64>,
+    pub to_batch_no: String,
+    pub to_expiry_date: String,
+    pub to_item_name: String,
     pub ref_voucher_id: Option<i64>,
     pub ref_voucher_no: Option<i64>,
     pub ref_voucher_type: Option<String>,
@@ -440,6 +453,7 @@ pub struct AuthStatus {
 pub struct AppSettings {
     pub idle_minutes: i64,
     pub auto_backup_keep: i64,
+    pub auto_backup_hours: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -905,6 +919,22 @@ pub struct BankStatementRow {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct BankStatementCandidate {
+    pub entry_id: i64,
+    pub voucher_type: String,
+    pub voucher_no: i64,
+    pub date: String,
+    /// Signed paise: positive = debit, negative = credit.
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BankStatementManualMatch {
+    pub row_number: i64,
+    pub entry_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct BankStatementPreview {
     pub file_name: String,
     pub ledger_id: i64,
@@ -916,6 +946,8 @@ pub struct BankStatementPreview {
     pub unmatched_rows: i64,
     pub withdrawals: i64,
     pub deposits: i64,
+    /// Uncleared entries of this bank ledger that a row can be matched to by hand.
+    pub candidates: Vec<BankStatementCandidate>,
 }
 
 #[derive(Debug, Clone, Serialize)]

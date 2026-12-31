@@ -1,6 +1,6 @@
 [package]
 name = "zledgercraft"
-version = "2.14.0"
+version = "2.19.0"
 description = "ZledgerCraft - Tally-style accounting and inventory"
 authors = ["ZledgerCraft"]
 edition = "2021"
@@ -19,6 +19,8 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 sha2 = "0.10"
 ring = "0.17"
+flate2 = "1"
+quick-xml = "0.42"
 
 [profile.release]
 opt-level = "s"

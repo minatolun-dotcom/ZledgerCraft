@@ -369,12 +369,22 @@ export default function Gateway({
       <div className="panels">
         <div className="panel" style={{ minWidth: 360 }}>
           <h3>Sections</h3>
-          <ul className="menu" ref={menuRef}>
+          <ul className="menu" role="listbox" aria-label="Sections" ref={menuRef}>
             {items.map((it, i) => (
               <li
                 key={it.key}
+                role="option"
+                aria-selected={i === sel}
+                tabIndex={0}
                 className={i === sel ? "sel" : ""}
+                onFocus={() => setSel(i)}
                 onClick={() => setSel(i)}
+                onKeyDown={(e) => {
+                  if (e.key === " ") {
+                    e.preventDefault();
+                    it.act();
+                  }
+                }}
                 onDoubleClick={() => it.act()}
               >
                 <span className="key">{it.key}</span>

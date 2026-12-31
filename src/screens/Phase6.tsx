@@ -16,7 +16,7 @@ import {
   type VoucherDetail,
   type VoucherInput,
 } from "../api";
-import { Combobox, DateInput, Screen, isTyping, useGlobalKeys } from "../components";
+import { Combobox, DateInput, Loading, Screen, isTyping, useGlobalKeys } from "../components";
 import { confirmDialog } from "../confirm";
 import { defaultDate, formatDate, formatPaise, formatQty, parseAmount, parseQty, todayISO } from "../format";
 
@@ -186,7 +186,7 @@ export function BomView({
   return (
     <Screen title="Bills of Material" hints={[{ key: "Ctrl+S", label: "Save" }, { key: "Esc", label: "Back" }]}>
       {!loaded ? (
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       ) : (
         <div
           className="form"
@@ -585,7 +585,7 @@ export function OrderEntry({
   if (!loaded) {
     return (
       <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }
@@ -875,7 +875,7 @@ export function NoteEntry({
   if (!loaded) {
     return (
       <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }
@@ -1155,7 +1155,7 @@ export function ManufacturingEntry({
   if (!loaded) {
     return (
       <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }
@@ -1392,7 +1392,7 @@ export function NoteInvoiceEntry({
   if (!loaded) {
     return (
       <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
-        <div className="state-msg">Loading masters...</div>
+        <Loading text="Loading masters..." />
       </Screen>
     );
   }

@@ -194,11 +194,12 @@ fn value_item_full(
     let mut stmt = conn
         .prepare(
             "SELECT v.voucher_type, vi.id, vi.qty, vi.rate, vi.amount, vi.ref_item_id, vi.batch_no, vi.expiry_date,
-                    vi.item_role, COALESCE(rv.voucher_type, '')
+                    vi.item_role, COALESCE(rv.voucher_type, ''),
+                    vi.item_id, vi.to_item_id, vi.to_batch_no, vi.to_expiry_date
              FROM voucher_items vi JOIN vouchers v ON v.id = vi.voucher_id
              LEFT JOIN voucher_items rvi ON rvi.id = vi.ref_item_id
              LEFT JOIN vouchers rv ON rv.id = rvi.voucher_id
-             WHERE vi.item_id = ?1 AND v.date <= ?2
+             WHERE (vi.item_id = ?1 OR vi.to_item_id = ?1) AND v.date <= ?2
                AND (?3 IS NULL OR v.id <> ?3)
              ORDER BY v.date ASC, v.id ASC, vi.position ASC, vi.id ASC",
         )
@@ -216,6 +217,10 @@ fn value_item_full(
                 r.get::<_, String>(7)?,
                 r.get::<_, String>(8)?,
                 r.get::<_, String>(9)?,
+                r.get::<_, i64>(10)?,
+                r.get::<_, Option<i64>>(11)?,
+                r.get::<_, String>(12)?,
+                r.get::<_, String>(13)?,
             ))
         })
         .map_err(db_err)?;
@@ -223,7 +228,23 @@ fn value_item_full(
     for row in rows {
         events.push(row.map_err(db_err)?);
     }
-    for (vtype, line_id, qty, rate, amount, ref_item_id, batch_no, expiry_date, item_role, ref_type) in events {
+    for (
+        vtype,
+        line_id,
+        qty,
+        rate,
+        amount,
+        ref_item_id,
+        batch_no,
+        expiry_date,
+        item_role,
+        ref_type,
+        row_item_id,
+        to_item_id,
+        to_batch_no,
+        to_expiry_date,
+    ) in events
+    {
         if matches!(vtype.as_str(), "sales" | "purchase")
             && matches!(ref_type.as_str(), "delivery_note" | "receipt_note")
         {
@@ -483,7 +504,56 @@ fn value_item_full(
                 }
             }
             "stock_journal" => {
-                // Same item and batch move between godowns; item totals do not change.
+                let same_item = to_item_id.is_none() || to_item_id == Some(row_item_id);
+                if same_item {
+                    // Same item and batch move between godowns; item totals do not change.
+                } else if row_item_id == item.id {
+                    // Reclassification source: stock leaves at the FIFO cost.
+                    out_qty += qty;
+                    let _ = consume_layers(&mut layers, qty, rate, only);
+                    if item.track_batches {
+                        let acc = batch_acc.entry(acc_key).or_insert_with(|| BatchTotals {
+                            batch_no: batch_no.clone(),
+                            expiry_date: expiry_date.clone(),
+                            opening_qty: 0.0,
+                            in_qty: 0.0,
+                            out_qty: 0.0,
+                            closing_qty: 0.0,
+                            closing_value: 0,
+                        });
+                        acc.out_qty += qty;
+                    }
+                } else if to_item_id == Some(item.id) {
+                    // Reclassification destination: stock enters at the transfer cost.
+                    if qty > 0.0 {
+                        let dest_batch = if item.track_batches { to_batch_no.clone() } else { String::new() };
+                        let dest_expiry = if item.track_batches { to_expiry_date.clone() } else { String::new() };
+                        layers.push(Layer {
+                            qty,
+                            cost: amount as f64,
+                            source_item: None,
+                            batch_no: dest_batch.clone(),
+                            expiry_date: dest_expiry.clone(),
+                        });
+                        last_rate = rate;
+                        if item.track_batches {
+                            let acc = batch_acc
+                                .entry(batch_key(&dest_batch, &dest_expiry))
+                                .or_insert_with(|| BatchTotals {
+                                    batch_no: dest_batch.clone(),
+                                    expiry_date: dest_expiry.clone(),
+                                    opening_qty: 0.0,
+                                    in_qty: 0.0,
+                                    out_qty: 0.0,
+                                    closing_qty: 0.0,
+                                    closing_value: 0,
+                                });
+                            acc.in_qty += qty;
+                        }
+                    }
+                    in_qty += qty;
+                    in_value += amount;
+                }
             }
             _ => {}
         }

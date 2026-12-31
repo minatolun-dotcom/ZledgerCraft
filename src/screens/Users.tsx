@@ -44,13 +44,18 @@ export default function Users({
   const [newPw2, setNewPw2] = useState("");
   const [pwMsg, setPwMsg] = useState("");
   const [pwErr, setPwErr] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
 
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [urlText, setUrlText] = useState("");
   const [updMsg, setUpdMsg] = useState("");
   const [updErr, setUpdErr] = useState("");
 
-  const [settings, setSettings] = useState<AppSettings>({ idle_minutes: 15, auto_backup_keep: 5 });
+  const [settings, setSettings] = useState<AppSettings>({
+    idle_minutes: 15,
+    auto_backup_keep: 5,
+    auto_backup_hours: 0,
+  });
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
 
@@ -69,7 +74,8 @@ export default function Users({
     try {
       const s = await api.setAppSettings(
         Number(settings.idle_minutes),
-        Number(settings.auto_backup_keep)
+        Number(settings.auto_backup_keep),
+        Number(settings.auto_backup_hours)
       );
       setSettings(s);
       onSettingsSaved(s);
@@ -192,6 +198,20 @@ export default function Users({
       setNewPw2("");
       setPwMsg("Your password is changed.");
       notify("Password changed.");
+    } catch (e) {
+      setPwErr(errMsg(e));
+    }
+  }
+
+  async function makeRecoveryCode() {
+    setPwMsg("");
+    setPwErr("");
+    setRecoveryCode("");
+    try {
+      const code = await api.createRecoveryCode(currentUser.id);
+      setRecoveryCode(code);
+      setPwMsg("Recovery code made. Write it down now. It is shown only one time.");
+      notify("Recovery code made.");
     } catch (e) {
       setPwErr(errMsg(e));
     }
@@ -424,6 +444,23 @@ export default function Users({
             />
             <span className="plain">Backups written on exit; keep 1 to 20.</span>
           </div>
+          <div className="field">
+            <label>Scheduled Backup (hours)</label>
+            <input
+              type="number"
+              min={0}
+              max={24}
+              value={settings.auto_backup_hours}
+              onChange={(e) =>
+                setSettings({ ...settings, auto_backup_hours: Number(e.target.value) })
+              }
+              style={{ maxWidth: 100 }}
+            />
+            <span className="plain">
+              Write an auto backup every 1 to 24 hours while the app is open. 0 is off (backup on
+              exit only).
+            </span>
+          </div>
           {settingsErr && <div className="formerror">{settingsErr}</div>}
           {settingsMsg && (
             <div className="state-msg" style={{ marginTop: 0 }}>
@@ -475,7 +512,15 @@ export default function Users({
             {pwMsg && <div className="state-msg" style={{ marginTop: 0 }}>{pwMsg}</div>}
             <div className="row">
               <button onClick={() => void savePassword()}>Change Password</button>
+              <button onClick={() => void makeRecoveryCode()}>Create Recovery Code</button>
             </div>
+            {recoveryCode && (
+              <div className="state-msg" style={{ marginTop: 0 }}>
+                Recovery code: <strong>{recoveryCode}</strong>. Write it down now. It is shown
+                only one time. Use it with Forgot Password? on the sign-in screen to set a new
+                password if you forget yours.
+              </div>
+            )}
           </div>
         </div>
 

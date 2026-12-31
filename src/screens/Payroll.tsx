@@ -195,12 +195,22 @@ export default function Payroll({
       <div className="panels">
         <div className="panel" style={{ minWidth: 380 }}>
           <h3>Sections</h3>
-          <ul className="menu" ref={menuRef}>
+          <ul className="menu" role="listbox" aria-label="Payroll sections" ref={menuRef}>
             {items.map((it, i) => (
               <li
                 key={it.key}
+                role="option"
+                aria-selected={i === sel}
+                tabIndex={0}
                 className={i === sel ? "sel" : ""}
+                onFocus={() => setSel(i)}
                 onClick={() => setSel(i)}
+                onKeyDown={(e) => {
+                  if (e.key === " ") {
+                    e.preventDefault();
+                    setView(it.view);
+                  }
+                }}
                 onDoubleClick={() => setView(it.view)}
               >
                 <span className="key">{it.key}</span>
@@ -1060,12 +1070,22 @@ function ReportsMenu({ onBack, onSelect }: { onBack: () => void; onSelect: (v: s
         { key: "Esc", label: "Back" },
       ]}
     >
-      <ul className="menu" style={{ maxWidth: 560 }} ref={menuRef}>
+      <ul className="menu" style={{ maxWidth: 560 }} role="listbox" aria-label="Reports" ref={menuRef}>
         {items.map((it, i) => (
           <li
             key={it.key}
+            role="option"
+            aria-selected={i === sel}
+            tabIndex={0}
             className={i === sel ? "sel" : ""}
+            onFocus={() => setSel(i)}
             onClick={() => setSel(i)}
+            onKeyDown={(e) => {
+              if (e.key === " ") {
+                e.preventDefault();
+                onSelect(it.view);
+              }
+            }}
             onDoubleClick={() => onSelect(it.view)}
           >
             <span className="key">{it.key}</span>

@@ -37,7 +37,7 @@ import {
   type StockSummary,
   type TrialBalance,
 } from "../api";
-import { Combobox, DateInput, Modal, Screen, isTyping, useGlobalKeys, useScrollSel } from "../components";
+import { Combobox, DateInput, Loading, Modal, Screen, isTyping, useGlobalKeys, useScrollSel } from "../components";
 import { defaultDate, drCr, formatDate, formatPaise, formatQty, formatRateBp } from "../format";
 import { amountInWords } from "../amountInWords";
 import DayBook from "./DayBook";
@@ -326,19 +326,30 @@ export default function Reports({ company, onBack, notify, fail }: ReportsProps)
           </button>
         )}
       </div>
-      <ul className="menu" ref={menuRef}>
+      <ul className="menu" role="listbox" aria-label="Reports" ref={menuRef}>
         {groups.map((g) => (
           <Fragment key={g.name}>
-            <li className="menu-group">
+            <li className="menu-group" role="presentation">
               {g.name}
             </li>
             {g.rows.map(({ it, idx }) => (
               <li
                 key={it.key}
+                role="option"
+                aria-selected={idx === sel}
+                tabIndex={0}
                 className={"menu-item" + (idx === sel ? " sel" : "")}
+                onFocus={() => setSel(idx)}
                 onClick={() => {
                   setSel(idx);
                   setKind(it.kind);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === " ") {
+                    e.preventDefault();
+                    setSel(idx);
+                    setKind(it.kind);
+                  }
                 }}
               >
                 <span className="key">{it.key}</span>
@@ -348,7 +359,9 @@ export default function Reports({ company, onBack, notify, fail }: ReportsProps)
           </Fragment>
         ))}
         {filtered.length === 0 && (
-          <li className="menu-empty">No report matches &quot;{q.trim()}&quot;.</li>
+          <li className="menu-empty" role="presentation">
+            No report matches &quot;{q.trim()}&quot;.
+          </li>
         )}
       </ul>
     </Screen>
@@ -543,7 +556,7 @@ function TrialBalanceView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -681,7 +694,7 @@ function PLView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -808,7 +821,7 @@ function BSView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -948,7 +961,7 @@ function StockSummaryView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1050,7 +1063,7 @@ function BatchSummaryView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1126,7 +1139,7 @@ function StockReorderView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1326,7 +1339,7 @@ function LedgerReportView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!report && !err && ledgers.length > 0 && <div className="state-msg">Loading...</div>}
+      {!report && !err && ledgers.length > 0 && <Loading />}
     </Screen>
   );
 }
@@ -1527,7 +1540,7 @@ function GstSummaryView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1680,7 +1693,7 @@ function GstRegisterView({
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1872,7 +1885,7 @@ function HsnView({ company, onBack }: ViewProps) {
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
     </Screen>
   );
 }
@@ -1898,11 +1911,13 @@ function BankReconView({ company, onBack }: ViewProps) {
   const [stmtMsg, setStmtMsg] = useState("");
   const [stmtErr, setStmtErr] = useState("");
   const [stmtBusy, setStmtBusy] = useState(false);
+  const [manualPicks, setManualPicks] = useState<Record<number, number>>({});
 
   useEffect(() => {
     setStmtPreview(null);
     setStmtMsg("");
     setStmtErr("");
+    setManualPicks({});
   }, [ledgerId]);
 
   async function refreshStatementFiles() {
@@ -1931,6 +1946,7 @@ function BankReconView({ company, onBack }: ViewProps) {
     setStmtPreview(null);
     setStmtErr("");
     setStmtMsg("");
+    setManualPicks({});
     setStmtBusy(true);
     try {
       setStmtPreview(await api.previewBankStatement(company.id, ledgerId, name));
@@ -1947,7 +1963,11 @@ function BankReconView({ company, onBack }: ViewProps) {
     setStmtErr("");
     setStmtMsg("");
     try {
-      const res = await api.applyBankStatement(company.id, ledgerId, stmtPreview.file_name);
+      const picks = Object.entries(manualPicks).map(([row, entry]) => ({
+        row_number: Number(row),
+        entry_id: Number(entry),
+      }));
+      const res = await api.applyBankStatement(company.id, ledgerId, stmtPreview.file_name, picks);
       await reload();
       await previewStatement(res.file_name);
       setStmtMsg(
@@ -2127,7 +2147,7 @@ function BankReconView({ company, onBack }: ViewProps) {
           </div>
           {showImport && (
             <div className="panel no-print" style={{ marginBottom: 12 }}>
-              <h3>Import Bank Statement (CSV)</h3>
+              <h3>Import Bank Statement (CSV or Excel)</h3>
               {stmtErr && <div className="formerror">{stmtErr}</div>}
               {stmtMsg && (
                 <div className="state-msg" style={{ marginTop: 0 }}>
@@ -2138,7 +2158,9 @@ function BankReconView({ company, onBack }: ViewProps) {
                 Folder: <b>{importFiles?.dir ?? "..."}</b>. Columns: Date, Description,
                 Reference, Withdrawal, Deposit. First row is the header. Deposits match
                 debits and withdrawals match credits in {data.ledger_name}, same amount,
-                within 7 days. If any row has an error, nothing is marked.
+                within 7 days. Pick another entry in the Match column to override the
+                automatic match; a manual pick needs the same amount and direction. If any
+                row has an error, nothing is marked.
               </div>
               <div className="row" style={{ alignItems: "center" }}>
                 <span className="plain">Files:</span>
@@ -2154,8 +2176,8 @@ function BankReconView({ company, onBack }: ViewProps) {
                 ))}
                 {importFiles && importFiles.files.length === 0 && (
                   <span className="state-msg" style={{ marginTop: 0 }}>
-                    No CSV files in the imports folder. Put a .csv file in the folder shown
-                    above.
+                    No .csv or .xlsx files in the imports folder. Put a .csv or .xlsx file in
+                    the folder shown above.
                   </span>
                 )}
                 <button onClick={() => void refreshStatementFiles()} disabled={stmtBusy}>
@@ -2201,17 +2223,24 @@ function BankReconView({ company, onBack }: ViewProps) {
                           <th>Reference</th>
                           <th className="num">Withdrawal</th>
                           <th className="num">Deposit</th>
+                          <th>Match</th>
                           <th>Status</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {stmtPreview.rows.map((r) => (
+                        {stmtPreview.rows.map((r) => {
+                          const pickedId = manualPicks[r.row_number];
+                          const picked = pickedId
+                            ? stmtPreview.candidates.find((c) => c.entry_id === pickedId)
+                            : undefined;
+                          const target = r.deposit > 0 ? r.deposit : -r.withdrawal;
+                          return (
                           <tr
                             key={r.row_number}
                             className={
                               r.error
                                 ? "negative"
-                                : !r.matched_entry_id && !r.already_applied
+                                : !r.matched_entry_id && !picked && !r.already_applied
                                 ? "negative"
                                 : ""
                             }
@@ -2227,8 +2256,42 @@ function BankReconView({ company, onBack }: ViewProps) {
                               {r.deposit > 0 ? formatPaise(r.deposit, company.currency) : ""}
                             </td>
                             <td>
+                              {r.error || r.already_applied ? (
+                                <span className="plain">—</span>
+                              ) : (
+                                <select
+                                  aria-label={`Match row ${r.row_number}`}
+                                  value={pickedId ?? ""}
+                                  onChange={(e) => {
+                                    const v = e.target.value ? Number(e.target.value) : 0;
+                                    setManualPicks((p) => {
+                                      const n = { ...p };
+                                      if (v) n[r.row_number] = v;
+                                      else delete n[r.row_number];
+                                      return n;
+                                    });
+                                  }}
+                                >
+                                  <option value="">
+                                    {r.matched_entry_id ? `Auto: ${r.matched_voucher}` : "No match"}
+                                  </option>
+                                  {stmtPreview.candidates
+                                    .filter((c) => target !== 0 && c.amount === target)
+                                    .map((c) => (
+                                      <option key={c.entry_id} value={c.entry_id}>
+                                        {voucherTitle(c.voucher_type)} #{c.voucher_no} ·{" "}
+                                        {formatDate(c.date)} ·{" "}
+                                        {formatPaise(Math.abs(c.amount), company.currency)}
+                                      </option>
+                                    ))}
+                                </select>
+                              )}
+                            </td>
+                            <td>
                               {r.error
                                 ? r.error
+                                : picked
+                                ? `Manual: ${voucherTitle(picked.voucher_type)} #${picked.voucher_no} on ${formatDate(picked.date)}`
                                 : r.matched_entry_id
                                 ? `Match: ${r.matched_voucher}`
                                 : r.already_applied
@@ -2236,14 +2299,19 @@ function BankReconView({ company, onBack }: ViewProps) {
                                 : "No match"}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                   <div className="row">
                     <button
                       className="primary"
-                      disabled={stmtBusy || stmtPreview.error_count > 0 || stmtPreview.matched_rows === 0}
+                      disabled={
+                        stmtBusy ||
+                        stmtPreview.error_count > 0 ||
+                        (stmtPreview.matched_rows === 0 && Object.keys(manualPicks).length === 0)
+                      }
                       onClick={() => void applyStatement()}
                     >
                       Match &amp; Mark Cleared
@@ -2319,7 +2387,7 @@ function BankReconView({ company, onBack }: ViewProps) {
         </>
       )}
       {!data && !err && loadedBanks && banks.length > 0 && (
-        <div className="state-msg">Loading...</div>
+        <Loading />
       )}
       {clearing && (
         <Modal open onClose={() => setClearing(null)} labelledBy="clear-title">
@@ -2649,7 +2717,7 @@ function OutstandingView({
             </div>
           </div>
         )}
-        {!summary && !err && <div className="state-msg">Loading...</div>}
+        {!summary && !err && <Loading />}
       </Screen>
     );
   }
@@ -2805,7 +2873,7 @@ function OutstandingView({
           </div>
         </>
       )}
-      {!data && !err && <div className="state-msg">Loading...</div>}
+      {!data && !err && <Loading />}
       {postOpen && (
         <Modal
           open

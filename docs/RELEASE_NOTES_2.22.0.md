@@ -35,6 +35,13 @@ addresses must be `https://`.
   Restart Now were seen. Details are in the Phase 31 plan.
 - Not seen live: the Windows installer path, code signing, and a wrong
   checksum in the UI (covered by the Rust test).
+- Release: tag `v2.22.0` published a GitHub Release with
+  `ZledgerCraft_2.22.0_amd64.AppImage` (83,216,888 bytes,
+  `sha256:d67ac50a8ff08ef1f718e3ac94a3c9689bf89b5dba855e2d91ac78773213f826`)
+  and `ZledgerCraft_2.22.0_x64-setup.exe` (3,730,248 bytes,
+  `sha256:bc02785076fda6d9bd461b1bdcf0366f8a3daabf9a78b3d6d4432a15f706d7cb`).
+  The 2.22.0 AppImage check against GitHub showed "You are up to date. The
+  newest GitHub release is 2.22.0 (you have 2.22.0)."
 
 ## Not in 2.22.0
 

@@ -83,3 +83,14 @@ Seen on screen (screenshots `/tmp/zc_smoke222/tests/p1..p6/shots`):
 
 Not seen live: the Windows installer path, code signing, and a bad checksum
 in the UI (the Rust test covers the wrong checksum).
+
+Published release: `main` and tag `v2.22.0` were pushed. Workflow run
+`53117943211` finished with the windows, linux and release jobs all success.
+GitHub Release `v2.22.0` has `ZledgerCraft_2.22.0_amd64.AppImage` (83,216,888
+bytes, `sha256:d67ac50a...`) and `ZledgerCraft_2.22.0_x64-setup.exe`
+(3,730,248 bytes, `sha256:bc027850...`), both with digests.
+
+Real GitHub check with the 2.22.0 AppImage: after sign-in no notice appeared
+(already on the newest release). Check for Updates showed "Latest release on
+GitHub 2.22.0" and "You are up to date. The newest GitHub release is 2.22.0
+(you have 2.22.0)."

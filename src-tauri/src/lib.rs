@@ -187,6 +187,8 @@ pub fn run() {
             commands::statutory_report,
             commands::lan_info,
             commands::set_lan_share,
+            commands::list_lan_clients,
+            commands::sign_out_client,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ZledgerCraft");

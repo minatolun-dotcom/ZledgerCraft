@@ -1,5 +1,16 @@
 use serde::{Deserialize, Serialize};
 
+/// One signed-in screen or LAN browser client.
+#[derive(Debug, Clone, Serialize)]
+pub struct LanClient {
+    pub id: String,
+    pub user: String,
+    pub role: String,
+    pub client: String,
+    pub last_active_secs: u64,
+    pub current: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Company {
     pub id: i64,

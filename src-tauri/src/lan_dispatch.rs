@@ -174,6 +174,15 @@ pub fn dispatch_core(state: &AppState, cmd: &str, args: &Value) -> Result<Value,
             let out = crate::commands::logout_inner(state)?;
             to_value(out)
         }
+        "list_lan_clients" => {
+            let out = crate::commands::list_lan_clients_inner(state)?;
+            to_value(out)
+        }
+        "sign_out_client" => {
+        let id: String = arg(args, "id")?;
+            let out = crate::commands::sign_out_client_inner(state, id)?;
+            to_value(out)
+        }
         "list_users" => {
             let out = crate::commands::list_users_inner(state)?;
             to_value(out)

@@ -286,6 +286,16 @@ export interface LanInfo {
   error: string;
 }
 
+/** One signed-in screen or LAN browser client. */
+export interface LanClient {
+  id: string;
+  user: string;
+  role: string;
+  client: string;
+  last_active_secs: number;
+  current: boolean;
+}
+
 export interface UpdateInfo {
   current_version: string;
   latest_version: string;
@@ -1445,6 +1455,8 @@ export const api = {
   scheduledBackup: () => call<string | null>("scheduled_backup"),
   lanInfo: () => call<LanInfo>("lan_info"),
   setLanShare: (enabled: boolean) => call<LanInfo>("set_lan_share", { enabled }),
+  listLanClients: () => call<LanClient[]>("list_lan_clients"),
+  signOutClient: (id: string) => call<void>("sign_out_client", { id }),
   checkUpdates: (online: boolean) => call<UpdateInfo>("check_updates", { online }),
   installUpdate: () => call<UpdateInstallResult>("install_update"),
   rollbackUpdate: () => call<UpdateInstallResult>("rollback_update"),

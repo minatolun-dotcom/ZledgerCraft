@@ -198,7 +198,7 @@ fn is_legacy_hash(stored: &str) -> bool {
 }
 
 /// Write one auth event to the audit log with an explicit user name.
-fn log_event(
+pub(crate) fn log_event(
     conn: &Connection,
     user_name: &str,
     action: &str,

@@ -7695,6 +7695,121 @@ fn lan_api_sessions_are_separate_and_roles_apply() {
 }
 
 #[test]
+fn lan_client_list_and_remote_sign_out() {
+    let mut conn = db::open_in_memory().unwrap();
+    auth::setup_owner(
+        &mut conn,
+        &LoginInput {
+            name: "Asha".into(),
+            password: "test1234".into(),
+        },
+    )
+    .unwrap();
+    let state = crate::commands::AppState::new(conn);
+    let local = crate::commands::LOCAL_TOKEN;
+    let owner = LoginInput {
+        name: "Asha".into(),
+        password: "test1234".into(),
+    };
+    crate::commands::with_request(local, "", || {
+        crate::commands::login_inner(&state, owner.clone())
+    })
+    .unwrap();
+    let lan_tok = "a".repeat(32);
+    crate::commands::with_request(&lan_tok, "192.168.1.20", || {
+        crate::commands::login_inner(&state, owner.clone())
+    })
+    .unwrap();
+    let list = crate::commands::with_request(local, "", || {
+        crate::commands::list_lan_clients_inner(&state)
+    })
+    .unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list[0].current);
+    assert_eq!(list[0].client, "This computer");
+    let other = list.iter().find(|c| !c.current).unwrap().clone();
+    assert_eq!(other.user, "Asha");
+    assert_eq!(other.client, "192.168.1.20");
+    let own = &list[0];
+    let err = crate::commands::with_request(local, "", || {
+        crate::commands::sign_out_client_inner(&state, own.id.clone())
+    })
+    .unwrap_err();
+    assert!(err.contains("cannot sign out this screen"), "{}", err);
+    crate::commands::with_request(local, "", || {
+        crate::commands::sign_out_client_inner(&state, other.id.clone())
+    })
+    .unwrap();
+    let status = crate::commands::with_request(&lan_tok, "192.168.1.20", || {
+        crate::commands::auth_status_inner(&state)
+    })
+    .unwrap();
+    assert!(status.session.is_none());
+    let list = crate::commands::with_request(local, "", || {
+        crate::commands::list_lan_clients_inner(&state)
+    })
+    .unwrap();
+    assert_eq!(list.len(), 1);
+    let err = crate::commands::with_request(local, "", || {
+        crate::commands::sign_out_client_inner(&state, other.id.clone())
+    })
+    .unwrap_err();
+    assert!(err.contains("no longer signed in"), "{}", err);
+    // A LAN operator cannot see or sign out clients.
+    crate::commands::with_request(local, "", || {
+        crate::commands::create_user_inner(
+            &state,
+            UserInput {
+                name: "Ravi".into(),
+                role: "operator".into(),
+                active: Some(true),
+                password: "test1234".into(),
+            },
+        )
+    })
+    .unwrap();
+    let op_tok = "b".repeat(32);
+    crate::commands::with_request(&op_tok, "192.168.1.21", || {
+        crate::commands::login_inner(
+            &state,
+            LoginInput {
+                name: "Ravi".into(),
+                password: "test1234".into(),
+            },
+        )
+    })
+    .unwrap();
+    let err = crate::commands::with_request(&op_tok, "192.168.1.21", || {
+        crate::commands::list_lan_clients_inner(&state)
+    })
+    .unwrap_err();
+    assert!(err.contains("not allowed"), "{}", err);
+    let err2 = crate::commands::with_request(&op_tok, "192.168.1.21", || {
+        crate::commands::sign_out_client_inner(&state, own.id.clone())
+    })
+    .unwrap_err();
+    assert!(err2.contains("not allowed"), "{}", err2);
+    // The LAN client list now has the desktop screen and the operator.
+    let list = crate::commands::with_request(local, "", || {
+        crate::commands::list_lan_clients_inner(&state)
+    })
+    .unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().any(|c| c.user == "Ravi" && c.client == "192.168.1.21"));
+    let detail: String = state
+        .db
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT detail FROM audit_log WHERE entity = 'session' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(detail.contains("Signed out Asha on 192.168.1.20"), "{}", detail);
+}
+
+#[test]
 fn lan_http_login_sets_cookie_and_logout_clears_it() {
     use serde_json::json;
     let mut conn = db::open_in_memory().unwrap();

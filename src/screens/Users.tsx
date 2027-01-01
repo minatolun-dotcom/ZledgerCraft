@@ -4,6 +4,7 @@ import {
   errMsg,
   roleLabel,
   type AppSettings,
+  type LanClient,
   type LanInfo,
   type SessionUser,
   type UpdateInstallResult,
@@ -67,6 +68,8 @@ export default function Users({
   const [lan, setLan] = useState<LanInfo | null>(null);
   const [lanErr, setLanErr] = useState("");
   const [lanBusy, setLanBusy] = useState(false);
+  const [clients, setClients] = useState<LanClient[]>([]);
+  const [clientsErr, setClientsErr] = useState("");
 
   async function loadSettings() {
     try {
@@ -106,12 +109,35 @@ export default function Users({
     }
   }
 
+  async function loadClients() {
+    try {
+      setClients(await api.listLanClients());
+      setClientsErr("");
+    } catch (e) {
+      setClientsErr(errMsg(e));
+    }
+  }
+
+  async function signOutClient(c: LanClient) {
+    if (!await confirmDialog(`Sign out ${c.user} on ${c.client}?`)) return;
+    setClientsErr("");
+    try {
+      await api.signOutClient(c.id);
+      notify(`${c.user} on ${c.client} was signed out.`);
+      await loadClients();
+    } catch (e) {
+      setClientsErr(errMsg(e));
+      await loadClients();
+    }
+  }
+
   async function toggleLan(enabled: boolean) {
     setLanBusy(true);
     setLanErr("");
     try {
       const info = await api.setLanShare(enabled);
       setLan(info);
+      await loadClients();
       notify(
         enabled
           ? "Sharing the books on the local network is on."
@@ -149,6 +175,7 @@ export default function Users({
     void loadUpdate();
     void loadSettings();
     void loadLan();
+    void loadClients();
   }, []);
 
   function startAdd() {
@@ -620,6 +647,53 @@ export default function Users({
             </div>
           )}
           {lanErr && <div className="formerror">{lanErr}</div>}
+          {lan?.enabled && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <b>Signed-in clients</b>
+                <button type="button" onClick={() => void loadClients()}>
+                  Refresh
+                </button>
+              </div>
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>Client</th>
+                    <th>Last active</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clients.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>No clients are signed in.</td>
+                    </tr>
+                  )}
+                  {clients.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        {c.user}
+                        {c.current ? " (this screen)" : ""}
+                      </td>
+                      <td>{roleLabel(c.role)}</td>
+                      <td>{c.client}</td>
+                      <td>{c.last_active_secs < 5 ? "just now" : `${c.last_active_secs}s ago`}</td>
+                      <td>
+                        {!c.current && (
+                          <button type="button" onClick={() => void signOutClient(c)}>
+                            Sign out
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {clientsErr && <div className="formerror">{clientsErr}</div>}
+            </div>
+          )}
           <span className="plain">
             Use only a trusted local network. The connection is not encrypted.
           </span>

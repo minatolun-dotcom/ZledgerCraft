@@ -207,6 +207,18 @@ pub fn api_core(
     cmd: &str,
     body: &[u8],
 ) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    api_core_from(state, app, cookie_token, cmd, body, None)
+}
+
+/// Same as `api_core`, with the address of the client computer.
+pub fn api_core_from(
+    state: &AppState,
+    app: Option<&AppHandle>,
+    cookie_token: Option<&str>,
+    cmd: &str,
+    body: &[u8],
+    client: Option<&str>,
+) -> (u16, Vec<(String, String)>, Vec<u8>) {
     if !cmd.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return json_error("The request was not valid.");
     }
@@ -223,7 +235,9 @@ pub fn api_core(
         Some(t) if valid_token(t) => t.to_string(),
         _ => fresh_token(),
     };
-    let result = commands::with_token(&token, || lan_dispatch::dispatch(app, state, cmd, &args));
+    let result = commands::with_request(&token, client.unwrap_or(""), || {
+        lan_dispatch::dispatch(app, state, cmd, &args)
+    });
     let mut headers = vec![
         (
             "Content-Type".to_string(),
@@ -340,8 +354,15 @@ fn serve(app: &AppHandle, mut stream: TcpStream) -> std::io::Result<()> {
         }
         let token = cookie_token(&cookie);
         let state = app.state::<AppState>();
-        let (status, headers, out) =
-            api_core(state.inner(), Some(app), token.as_deref(), &path[5..], &body);
+        let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+        let (status, headers, out) = api_core_from(
+            state.inner(),
+            Some(app),
+            token.as_deref(),
+            &path[5..],
+            &body,
+            Some(&peer),
+        );
         write_response(&mut stream, status, "application/json; charset=utf-8", &headers, &out)
     } else if method == "GET" || method == "HEAD" {
         let clean = path.trim_start_matches('/');

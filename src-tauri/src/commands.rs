@@ -16,14 +16,28 @@ pub const LOCAL_TOKEN: &str = "local";
 
 thread_local! {
     static REQUEST_TOKEN: RefCell<Option<String>> = const { RefCell::new(None) };
+    static REQUEST_CLIENT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Run `f` with a session token for the current thread.
 pub fn with_token<T>(token: &str, f: impl FnOnce() -> T) -> T {
+    with_request(token, "", f)
+}
+
+/// Run `f` with a session token and a client address for the current thread.
+pub fn with_request<T>(token: &str, client: &str, f: impl FnOnce() -> T) -> T {
     REQUEST_TOKEN.with(|t| *t.borrow_mut() = Some(token.to_string()));
+    REQUEST_CLIENT.with(|c| *c.borrow_mut() = Some(client.to_string()));
     let out = f();
     REQUEST_TOKEN.with(|t| *t.borrow_mut() = None);
+    REQUEST_CLIENT.with(|c| *c.borrow_mut() = None);
     out
+}
+
+pub fn current_client() -> String {
+    REQUEST_CLIENT
+        .with(|c| c.borrow().clone())
+        .unwrap_or_default()
 }
 
 pub fn current_token() -> String {
@@ -35,6 +49,7 @@ pub fn current_token() -> String {
 pub struct Session {
     pub user: SessionUser,
     pub last_active: Instant,
+    pub client: String,
 }
 
 /// Running state of the small LAN web server.
@@ -109,12 +124,19 @@ fn require_session(state: &AppState, perm: &str) -> Result<SessionUser, String> 
 
 fn start_session(state: &AppState, user: SessionUser) {
     let token = current_token();
+    let addr = current_client();
+    let client = if token == LOCAL_TOKEN || addr.is_empty() {
+        "This computer".to_string()
+    } else {
+        addr
+    };
     if let Ok(mut guard) = state.sessions.lock() {
         guard.insert(
             token,
             Session {
                 user,
                 last_active: Instant::now(),
+                client,
             },
         );
     }
@@ -216,6 +238,83 @@ pub fn logout_inner(state: &AppState) -> Result<(), String> {
     let mut guard = state.sessions.lock().map_err(|e| e.to_string())?;
     guard.remove(&token);
     auth::set_current_user("");
+    Ok(())
+}
+
+/// Short public id for a session token. The token itself is not shown.
+fn client_id(token: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in token.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}", h)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn list_lan_clients(state: State<AppState>) -> Result<Vec<LanClient>, String> {
+    list_lan_clients_inner(state.inner())
+}
+
+/// Inner body of `list_lan_clients`, shared by the Tauri command and the LAN API.
+pub fn list_lan_clients_inner(state: &AppState) -> Result<Vec<LanClient>, String> {
+    require_session(&state, auth::PERM_USERS)?;
+    let idle_minutes = idle_limit_minutes(state);
+    let me = current_token();
+    let mut guard = state.sessions.lock().map_err(|e| e.to_string())?;
+    guard.retain(|_, s| !auth::session_idle(s.last_active, idle_minutes));
+    let mut out: Vec<LanClient> = guard
+        .iter()
+        .map(|(token, s)| LanClient {
+            id: client_id(token),
+            user: s.user.name.clone(),
+            role: s.user.role.clone(),
+            client: s.client.clone(),
+            last_active_secs: s.last_active.elapsed().as_secs(),
+            current: *token == me,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.current
+            .cmp(&a.current)
+            .then_with(|| a.user.to_lowercase().cmp(&b.user.to_lowercase()))
+            .then_with(|| a.client.cmp(&b.client))
+    });
+    Ok(out)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn sign_out_client(state: State<AppState>, id: String) -> Result<(), String> {
+    sign_out_client_inner(state.inner(), id)
+}
+
+/// Inner body of `sign_out_client`, shared by the Tauri command and the LAN API.
+pub fn sign_out_client_inner(state: &AppState, id: String) -> Result<(), String> {
+    let actor = require_session(&state, auth::PERM_USERS)?;
+    let me = current_token();
+    let (user, client) = {
+        let mut guard = state.sessions.lock().map_err(|e| e.to_string())?;
+        let found = guard.keys().find(|t| client_id(t) == id).cloned();
+        match found {
+            None => return Err("That client is no longer signed in.".into()),
+            Some(t) if t == me => {
+                return Err("You cannot sign out this screen from here. Use Lock instead.".into())
+            }
+            Some(t) => {
+                let s = guard.remove(&t).unwrap();
+                (s.user.name, s.client)
+            }
+        }
+    };
+    let conn = lock(&state)?;
+    auth::log_event(
+        &conn,
+        &actor.name,
+        "set",
+        "session",
+        None,
+        &format!("Signed out {} on {}", user, client),
+    )?;
     Ok(())
 }
 
@@ -1993,6 +2092,9 @@ pub fn set_lan_share_inner(app: AppHandle, state: &AppState, enabled: bool) -> R
         crate::lan::stop(state, crate::lan::LAN_PORT);
         if let Ok(mut handle) = state.lan.lock() {
             handle.error.clear();
+        }
+        if let Ok(mut sessions) = state.sessions.lock() {
+            sessions.retain(|token, s| token == LOCAL_TOKEN || s.client == "This computer");
         }
         auth::set_lan_share(&conn, false, &actor.name)?;
     }

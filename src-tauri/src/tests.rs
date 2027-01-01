@@ -7466,3 +7466,198 @@ fn bench_health_on_large_db() {
     let g = reports::gst_summary(&conn, company_id, "2026-04-01", &as_on).unwrap();
     eprintln!("gst_summary: {:?} (cgst {})", t.elapsed(), g.net_cgst);
 }
+
+// ---------------- Phase 29: LAN sharing ----------------
+
+fn lan_call(
+    state: &crate::commands::AppState,
+    token: &str,
+    cmd: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    crate::commands::with_token(token, || crate::lan_dispatch::dispatch(None, state, cmd, &args))
+}
+
+#[test]
+fn lan_api_sessions_are_separate_and_roles_apply() {
+    use serde_json::json;
+    let conn = db::open_in_memory().unwrap();
+    let state = crate::commands::AppState::new(conn);
+    let local = crate::commands::LOCAL_TOKEN;
+    lan_call(
+        &state,
+        local,
+        "setup_owner",
+        json!({"input": {"name": "Asha", "password": "test1234"}}),
+    )
+    .unwrap();
+    lan_call(
+        &state,
+        local,
+        "create_user",
+        json!({"input": {"name": "Op", "role": "operator", "password": "pass1234"}}),
+    )
+    .unwrap();
+    lan_call(
+        &state,
+        local,
+        "create_user",
+        json!({"input": {"name": "View", "role": "viewer", "password": "pass1234"}}),
+    )
+    .unwrap();
+
+    // Two LAN clients sign in with different users at the same time.
+    let token_op = "a".repeat(32);
+    let token_view = "b".repeat(32);
+    let op = lan_call(
+        &state,
+        &token_op,
+        "login",
+        json!({"input": {"name": "Op", "password": "pass1234"}}),
+    )
+    .unwrap();
+    assert_eq!(op["name"], "Op");
+    let view = lan_call(
+        &state,
+        &token_view,
+        "login",
+        json!({"input": {"name": "View", "password": "pass1234"}}),
+    )
+    .unwrap();
+    assert_eq!(view["name"], "View");
+
+    // The audit log names the user of each session.
+    {
+        let conn = state.db.lock().unwrap();
+        let who: String = conn
+            .query_row(
+                "SELECT user_name FROM audit_log ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(who, "View");
+    }
+
+    // A viewer cannot write. An unknown token is not signed in.
+    let err = lan_call(
+        &state,
+        &token_view,
+        "create_company",
+        json!({"input": {"name": "Test Co", "books_from": "2026-04-01"}}),
+    )
+    .unwrap_err();
+    assert!(err.contains("Your role (viewer) is not allowed"), "{}", err);
+    let err = lan_call(&state, &"c".repeat(32), "list_companies", json!({})).unwrap_err();
+    assert_eq!(err, "Sign in to continue.");
+
+    // An operator can create a company; the company list is shared.
+    lan_call(
+        &state,
+        &token_op,
+        "create_company",
+        json!({"input": {"name": "Test Co", "books_from": "2026-04-01"}}),
+    )
+    .unwrap();
+    let list = lan_call(&state, &token_op, "list_companies", json!({})).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Locking one client leaves the other client signed in.
+    lan_call(&state, &token_view, "logout", json!({})).unwrap();
+    assert_eq!(
+        lan_call(&state, &token_view, "list_companies", json!({})).unwrap_err(),
+        "Sign in to continue."
+    );
+    assert!(lan_call(&state, &token_op, "list_companies", json!({})).is_ok());
+    assert!(lan_call(&state, local, "list_users", json!({})).is_ok());
+
+    // LAN status is off by default and needs the desktop app to turn on.
+    let info = lan_call(&state, local, "lan_info", json!({})).unwrap();
+    assert_eq!(info["enabled"], false);
+    assert_eq!(info["port"], crate::lan::LAN_PORT);
+    let err = lan_call(&state, local, "set_lan_share", json!({"enabled": true})).unwrap_err();
+    assert!(err.contains("only available in the desktop app"), "{}", err);
+}
+
+#[test]
+fn lan_http_login_sets_cookie_and_logout_clears_it() {
+    use serde_json::json;
+    let mut conn = db::open_in_memory().unwrap();
+    auth::setup_owner(
+        &mut conn,
+        &LoginInput {
+            name: "Asha".into(),
+            password: "test1234".into(),
+        },
+    )
+    .unwrap();
+    let state = crate::commands::AppState::new(conn);
+    let body = json!({"args": {"input": {"name": "Asha", "password": "test1234"}}}).to_string();
+    let (status, headers, out) = crate::lan::api_core(&state, None, None, "login", body.as_bytes());
+    assert_eq!(status, 200);
+    assert!(String::from_utf8(out).unwrap().contains("\"ok\":true"));
+    let cookie = headers
+        .iter()
+        .find(|(k, _)| k == "Set-Cookie")
+        .expect("login must set a cookie")
+        .1
+        .clone();
+    assert!(cookie.contains("HttpOnly"), "{}", cookie);
+    let token = cookie
+        .strip_prefix("zc_token=")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        crate::lan::cookie_token(&format!("other=1; zc_token={}", token)).as_deref(),
+        Some(token.as_str())
+    );
+    let (status, _, out) =
+        crate::lan::api_core(&state, None, Some(&token), "list_companies", b"{\"args\":{}}");
+    assert_eq!(status, 200);
+    assert!(String::from_utf8(out).unwrap().contains("\"ok\":true"));
+
+    // Wrong password: error and no cookie.
+    let bad = json!({"args": {"input": {"name": "Asha", "password": "wrongpass"}}}).to_string();
+    let (status, headers, out) = crate::lan::api_core(&state, None, None, "login", bad.as_bytes());
+    assert_eq!(status, 400);
+    assert!(headers.iter().all(|(k, _)| k != "Set-Cookie"));
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("Wrong user name or password."));
+
+    // Lock clears the cookie and the session.
+    let (status, headers, _) =
+        crate::lan::api_core(&state, None, Some(&token), "logout", b"{\"args\":{}}");
+    assert_eq!(status, 200);
+    let clear = headers
+        .iter()
+        .find(|(k, _)| k == "Set-Cookie")
+        .unwrap()
+        .1
+        .clone();
+    assert!(clear.contains("Max-Age=0"), "{}", clear);
+    let (status, _, out) =
+        crate::lan::api_core(&state, None, Some(&token), "list_companies", b"{\"args\":{}}");
+    assert_eq!(status, 401);
+    assert!(String::from_utf8(out).unwrap().contains("Sign in to continue."));
+
+    // Bad body and unknown action.
+    let (status, _, _) = crate::lan::api_core(&state, None, None, "auth_status", b"not json");
+    assert_eq!(status, 400);
+    let (status, _, out) = crate::lan::api_core(&state, None, None, "nope", b"{\"args\":{}}");
+    assert_eq!(status, 404);
+    assert!(String::from_utf8(out).unwrap().contains("Unknown action"));
+
+    // Sharing setting round-trip.
+    {
+        let conn = state.db.lock().unwrap();
+        assert!(!auth::lan_share(&conn).unwrap());
+        auth::set_lan_share(&conn, true, "Asha").unwrap();
+        assert!(auth::lan_share(&conn).unwrap());
+        auth::set_lan_share(&conn, false, "Asha").unwrap();
+        assert!(!auth::lan_share(&conn).unwrap());
+    }
+}

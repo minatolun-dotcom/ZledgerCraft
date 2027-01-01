@@ -4,6 +4,7 @@ import {
   errMsg,
   roleLabel,
   type AppSettings,
+  type LanInfo,
   type SessionUser,
   type UpdateInfo,
   type User,
@@ -59,6 +60,10 @@ export default function Users({
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
 
+  const [lan, setLan] = useState<LanInfo | null>(null);
+  const [lanErr, setLanErr] = useState("");
+  const [lanBusy, setLanBusy] = useState(false);
+
   async function loadSettings() {
     try {
       setSettings(await api.getAppSettings());
@@ -83,6 +88,33 @@ export default function Users({
       notify("App settings saved.");
     } catch (e) {
       setSettingsErr(errMsg(e));
+    }
+  }
+
+  async function loadLan() {
+    try {
+      setLan(await api.lanInfo());
+      setLanErr("");
+    } catch (e) {
+      setLanErr(errMsg(e));
+    }
+  }
+
+  async function toggleLan(enabled: boolean) {
+    setLanBusy(true);
+    setLanErr("");
+    try {
+      const info = await api.setLanShare(enabled);
+      setLan(info);
+      notify(
+        enabled
+          ? "Sharing the books on the local network is on."
+          : "Sharing the books on the local network is off."
+      );
+    } catch (e) {
+      setLanErr(errMsg(e));
+    } finally {
+      setLanBusy(false);
     }
   }
 
@@ -111,6 +143,7 @@ export default function Users({
     void loadUsers();
     void loadUpdate();
     void loadSettings();
+    void loadLan();
   }, []);
 
   function startAdd() {
@@ -473,6 +506,42 @@ export default function Users({
             </button>
             <button onClick={() => void loadSettings()}>Reset</button>
           </div>
+        </div>
+      </div>
+
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <h3>Local Network (LAN) Sharing</h3>
+        <div className="form" style={{ boxShadow: "none", padding: 0, border: 0, maxWidth: 640 }}>
+          <div className="field">
+            <label>Share books on the local network</label>
+            <input
+              type="checkbox"
+              checked={!!lan?.enabled}
+              disabled={lanBusy}
+              onChange={(e) => void toggleLan(e.target.checked)}
+            />
+            <span className="plain">
+              Other computers in the same local network can open the address below in a web browser
+              and sign in with their own user. Keep this computer and the app open.
+            </span>
+          </div>
+          {lan?.enabled && (
+            <div className="state-msg" style={{ marginTop: 0 }}>
+              {lan.urls.length > 0 ? (
+                <>
+                  Open this address in a browser on the other computer: <b>{lan.urls[0]}</b>
+                </>
+              ) : (
+                <>
+                  Sharing is on. Find this computer's local network address and add port {lan.port}.
+                </>
+              )}
+            </div>
+          )}
+          {lanErr && <div className="formerror">{lanErr}</div>}
+          <span className="plain">
+            Use only a trusted local network. The connection is not encrypted.
+          </span>
         </div>
       </div>
 

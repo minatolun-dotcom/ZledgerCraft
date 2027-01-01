@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.19.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.20.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -23,8 +23,11 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 - Approvers: [minatolun-dotcom](https://github.com/minatolun-dotcom)
 - Privacy: This program will not transfer any information to other networked
   systems unless specifically requested by the user or the person installing or
-  operating it. The app makes no network calls. The update check only opens the
-  https web page set by the owner in the default browser.
+  operating it. The app makes no internet calls. When the owner turns on
+  **Share books on the local network**, the app listens on the local network
+  (port 48120) so other computers in the same network can open it in a
+  browser. The update check only opens the https web page set by the owner in
+  the default browser.
 
 The Windows installer is not signed yet. The free SignPath Foundation signing
 setup is in progress; see `docs/CODE_SIGNING.md`.
@@ -34,14 +37,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.19.0_amd64.AppImage
-./ZledgerCraft_2.19.0_amd64.AppImage
+chmod +x ZledgerCraft_2.20.0_amd64.AppImage
+./ZledgerCraft_2.20.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.19.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.20.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -399,15 +402,15 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.19.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.20.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
 GST portal filing, e-invoice / e-way bill portal, income tax slab engine,
 gratuity, bonus act rules, employer PF/ESI contributions, payroll portal
 filing, multi-currency, job work, compound units, rate revision history, GST
-on charges, TDL scripting, cloud sync, multi-user over a network, mobile app,
-email or remote password reset, and signing keys.
+on charges, TDL scripting, cloud sync, multi-user over the internet, mobile
+app, email or remote password reset, and signing keys.
 
 - Linux AppImage is the only built and tested package. Windows build steps are
   in `docs/WINDOWS_BUILD.md` but are not tested.
@@ -452,6 +455,11 @@ email or remote password reset, and signing keys.
 - Opening quantity and opening rate on a stock item are fixed once the item
   has voucher lines. An item with only opening stock (no vouchers) can still
   change them.
+- LAN sharing is for one local network only. It uses plain HTTP (no
+  encryption), one host computer that must stay on, and a fixed port (48120).
+  There is no list of signed-in clients, no remote sign-out, no internet
+  sharing and no database file on a network share. Web clients have no F-key
+  rows of their own; the keyboard keys work the same in the browser.
 
 ## Develop and build
 
@@ -483,6 +491,8 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ```
 src/                     React/TS frontend (screens, api, gst helpers, theme)
 src-tauri/src/db.rs      SQLite schema + migrations + seed data
+src-tauri/src/lan.rs     LAN web server (static app + JSON API, port 48120)
+src-tauri/src/lan_dispatch.rs  Generated command routes for the LAN API
 src-tauri/src/models.rs  DTOs
 src-tauri/src/core.rs    companies, masters, vouchers, returns, backup, audit
 src-tauri/src/reports.rs FIFO, day book, ledger, TB, P&L, BS, stock, GST reports
@@ -582,6 +592,27 @@ days 0).
   escapes are read. Each row is checked with the same rules as CSV.
 - A file that is not a valid `.xlsx` file shows
   `Not a valid Excel (.xlsx) file.`
+
+## Local network (LAN) sharing (2.20.0)
+
+- **Share the books on your local network.** Users & Settings (owner) has a
+  new checkbox **Share books on the local network**, off by default. When it
+  is on, this computer is the host and runs a small web server on port 48120.
+  The page shows the address to open on the other computers, for example
+  `http://192.168.1.5:48120/`. The setting is saved; the server starts again
+  on the next launch.
+- **Use the app from a browser.** On another computer in the same local
+  network, open that address in a normal browser. The same screens open.
+  Each person signs in with their own user. Lock (Ctrl+L), the idle lock and
+  roles work for each client. The audit log records the user of each session.
+- **One database on the host.** The books stay in the host's app data
+  folder. Every client writes through the same rules and the same database
+  lock. The host must stay on with the app open. The desktop app on the host
+  keeps its normal window.
+- **Host files stay on the host.** Imports are read from the host's
+  `imports/` folder. Exports, backups and restore use the host's folders.
+- **Warning:** the connection is plain HTTP and is not encrypted. Use only a
+  trusted local network.
 
 ## Scheduled backup and recovery code (2.19.0)
 

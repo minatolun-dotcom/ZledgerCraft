@@ -456,6 +456,15 @@ pub struct AppSettings {
     pub auto_backup_hours: i64,
 }
 
+/// State of the local network (LAN) sharing server.
+#[derive(Debug, Clone, Serialize)]
+pub struct LanInfo {
+    pub enabled: bool,
+    pub port: u16,
+    pub urls: Vec<String>,
+    pub error: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateInfo {
     pub current_version: String,

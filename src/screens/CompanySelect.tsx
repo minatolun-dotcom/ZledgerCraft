@@ -122,7 +122,11 @@ export default function CompanySelect({
         void removeSelected();
       } else if (e.key.toLowerCase() === "q") {
         e.preventDefault();
-        getCurrentWindow().close().catch(() => window.close());
+        if ("__TAURI_INTERNALS__" in window) {
+          getCurrentWindow().close().catch(() => window.close());
+        } else {
+          window.close();
+        }
       }
     },
     [mode, sel, companies, busy]

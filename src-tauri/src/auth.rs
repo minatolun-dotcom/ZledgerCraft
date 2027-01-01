@@ -711,6 +711,30 @@ pub fn auto_backup_hours(conn: &Connection) -> Result<i64, String> {
     }
 }
 
+/// True when the owner turned on sharing the books on the local network.
+pub fn lan_share(conn: &Connection) -> Result<bool, String> {
+    Ok(get_setting(conn, "lan_share")?
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false))
+}
+
+pub fn set_lan_share(conn: &Connection, enabled: bool, actor: &str) -> Result<(), String> {
+    set_setting(conn, "lan_share", if enabled { "1" } else { "0" })?;
+    log_event(
+        conn,
+        actor,
+        "set",
+        "setting",
+        None,
+        if enabled {
+            "LAN sharing on"
+        } else {
+            "LAN sharing off"
+        },
+    )?;
+    Ok(())
+}
+
 pub fn app_settings(conn: &Connection) -> Result<AppSettings, String> {
     Ok(AppSettings {
         idle_minutes: idle_minutes(conn)?,

@@ -276,6 +276,14 @@ export interface AppSettings {
   auto_backup_hours: number;
 }
 
+/// State of the local network (LAN) sharing server.
+export interface LanInfo {
+  enabled: boolean;
+  port: number;
+  urls: string[];
+  error: string;
+}
+
 export interface UpdateInfo {
   current_version: string;
   update_url: string;
@@ -1104,8 +1112,28 @@ export interface VoucherInput {
   charges?: { ledger_id: number; amount: number }[] | null;
 }
 
+// True in the desktop window. False in a browser on the local network (LAN share).
+const inDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
+    if (!inDesktop) {
+      const res = await fetch(`/api/${cmd}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ args: args ?? {} }),
+        credentials: "same-origin",
+      });
+      let data: { ok?: boolean; data?: T; error?: string } | null = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      if (!data) throw new Error("The host did not answer. Check that it is still open.");
+      if (!data.ok) throw new Error(data.error || "The action failed.");
+      return data.data as T;
+    }
     return await invoke<T>(cmd, args ?? {});
   } catch (e) {
     const text = typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
@@ -1371,6 +1399,8 @@ export const api = {
   setAppSettings: (idle_minutes: number, auto_backup_keep: number, auto_backup_hours: number) =>
     call<AppSettings>("set_app_settings", { idle_minutes, auto_backup_keep, auto_backup_hours }),
   scheduledBackup: () => call<string | null>("scheduled_backup"),
+  lanInfo: () => call<LanInfo>("lan_info"),
+  setLanShare: (enabled: boolean) => call<LanInfo>("set_lan_share", { enabled }),
   setUpdateUrl: (url: string) => call<string>("set_update_url", { url }),
   checkUpdates: () => call<UpdateInfo>("check_updates"),
   openUpdatePage: () => call<void>("open_update_page"),

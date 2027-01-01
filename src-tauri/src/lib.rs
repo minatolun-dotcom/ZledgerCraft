@@ -2,6 +2,9 @@ mod auth;
 mod commands;
 mod core;
 mod db;
+mod lan;
+#[rustfmt::skip]
+mod lan_dispatch;
 mod models;
 mod payroll;
 mod reports;
@@ -32,7 +35,17 @@ pub fn run() {
                 }
             }
             let conn = db::open(&dir.join("zledgercraft.db")).map_err(|e| e.to_string())?;
+            let share = auth::lan_share(&conn).unwrap_or(false);
             app.manage(AppState::new(conn));
+            if share {
+                // Sharing was left on: start the LAN web server again.
+                let state = app.state::<AppState>();
+                if let Err(err) = lan::start(state.inner(), app.handle(), lan::LAN_PORT) {
+                    if let Ok(mut handle) = state.lan.lock() {
+                        handle.error = err;
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -165,6 +178,8 @@ pub fn run() {
             commands::pay_head_breakup,
             commands::employee_ledger,
             commands::statutory_report,
+            commands::lan_info,
+            commands::set_lan_share,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ZledgerCraft");

@@ -454,6 +454,7 @@ pub struct AppSettings {
     pub idle_minutes: i64,
     pub auto_backup_keep: i64,
     pub auto_backup_hours: i64,
+    pub update_check_on_startup: bool,
 }
 
 /// State of the local network (LAN) sharing server.

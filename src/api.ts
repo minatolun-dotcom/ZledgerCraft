@@ -274,6 +274,7 @@ export interface AppSettings {
   idle_minutes: number;
   auto_backup_keep: number;
   auto_backup_hours: number;
+  update_check_on_startup: boolean;
 }
 
 /// State of the local network (LAN) sharing server.
@@ -1410,8 +1411,18 @@ export const api = {
   recoverPassword: (name: string, code: string, new_password: string) =>
     call<void>("recover_password", { name, code, new_password }),
   getAppSettings: () => call<AppSettings>("get_app_settings"),
-  setAppSettings: (idle_minutes: number, auto_backup_keep: number, auto_backup_hours: number) =>
-    call<AppSettings>("set_app_settings", { idle_minutes, auto_backup_keep, auto_backup_hours }),
+  setAppSettings: (
+    idle_minutes: number,
+    auto_backup_keep: number,
+    auto_backup_hours: number,
+    update_check_on_startup: boolean
+  ) =>
+    call<AppSettings>("set_app_settings", {
+      idle_minutes,
+      auto_backup_keep,
+      auto_backup_hours,
+      update_check_on_startup,
+    }),
   scheduledBackup: () => call<string | null>("scheduled_backup"),
   lanInfo: () => call<LanInfo>("lan_info"),
   setLanShare: (enabled: boolean) => call<LanInfo>("set_lan_share", { enabled }),

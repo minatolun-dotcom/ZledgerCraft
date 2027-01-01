@@ -196,7 +196,8 @@ pub fn dispatch_core(state: &AppState, cmd: &str, args: &Value) -> Result<Value,
         let idle_minutes: i64 = arg(args, "idle_minutes")?;
         let auto_backup_keep: i64 = arg(args, "auto_backup_keep")?;
         let auto_backup_hours: i64 = arg(args, "auto_backup_hours")?;
-            let out = crate::commands::set_app_settings_inner(state, idle_minutes, auto_backup_keep, auto_backup_hours)?;
+        let update_check_on_startup: bool = arg(args, "update_check_on_startup")?;
+            let out = crate::commands::set_app_settings_inner(state, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)?;
             to_value(out)
         }
         "create_recovery_code" => {

@@ -696,11 +696,19 @@ pub fn set_lan_share(conn: &Connection, enabled: bool, actor: &str) -> Result<()
     Ok(())
 }
 
+/// True when the app reads GitHub Releases after sign-in. On by default.
+pub fn update_check_on_startup(conn: &Connection) -> Result<bool, String> {
+    Ok(get_setting(conn, "update_check_on_startup")?
+        .map(|v| v.trim() != "0")
+        .unwrap_or(true))
+}
+
 pub fn app_settings(conn: &Connection) -> Result<AppSettings, String> {
     Ok(AppSettings {
         idle_minutes: idle_minutes(conn)?,
         auto_backup_keep: auto_backup_keep(conn)?,
         auto_backup_hours: auto_backup_hours(conn)?,
+        update_check_on_startup: update_check_on_startup(conn)?,
     })
 }
 
@@ -709,6 +717,7 @@ pub fn set_app_settings(
     idle: i64,
     keep: i64,
     hours: i64,
+    check_on_start: bool,
 ) -> Result<AppSettings, String> {
     let actor = current_user();
     if !(MIN_IDLE_MINUTES..=MAX_IDLE_MINUTES).contains(&idle) {
@@ -732,6 +741,11 @@ pub fn set_app_settings(
     set_setting(conn, "idle_minutes", &idle.to_string())?;
     set_setting(conn, "auto_backup_keep", &keep.to_string())?;
     set_setting(conn, "auto_backup_hours", &hours.to_string())?;
+    set_setting(
+        conn,
+        "update_check_on_startup",
+        if check_on_start { "1" } else { "0" },
+    )?;
     log_event(
         conn,
         &actor,
@@ -739,14 +753,18 @@ pub fn set_app_settings(
         "setting",
         None,
         &format!(
-            "Idle lock {} min, keep {} auto backups, scheduled backup every {} h",
-            idle, keep, hours
+            "Idle lock {} min, keep {} auto backups, scheduled backup every {} h, check updates on startup {}",
+            idle,
+            keep,
+            hours,
+            if check_on_start { "on" } else { "off" }
         ),
     )?;
     Ok(AppSettings {
         idle_minutes: idle,
         auto_backup_keep: keep,
         auto_backup_hours: hours,
+        update_check_on_startup: check_on_start,
     })
 }
 

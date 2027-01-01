@@ -58,6 +58,7 @@ export default function Users({
     idle_minutes: 15,
     auto_backup_keep: 5,
     auto_backup_hours: 0,
+    update_check_on_startup: true,
   });
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
@@ -82,7 +83,8 @@ export default function Users({
       const s = await api.setAppSettings(
         Number(settings.idle_minutes),
         Number(settings.auto_backup_keep),
-        Number(settings.auto_backup_hours)
+        Number(settings.auto_backup_hours),
+        !!settings.update_check_on_startup
       );
       setSettings(s);
       onSettingsSaved(s);
@@ -519,6 +521,20 @@ export default function Users({
               exit only).
             </span>
           </div>
+          <div className="field">
+            <label>Check for updates at start</label>
+            <input
+              type="checkbox"
+              checked={!!settings.update_check_on_startup}
+              onChange={(e) =>
+                setSettings({ ...settings, update_check_on_startup: e.target.checked })
+              }
+            />
+            <span className="plain">
+              After sign-in, read the latest GitHub release of ZledgerCraft. An update notice shows
+              at the top of the screen. No personal data is sent.
+            </span>
+          </div>
           {settingsErr && <div className="formerror">{settingsErr}</div>}
           {settingsMsg && (
             <div className="state-msg" style={{ marginTop: 0 }}>
@@ -635,8 +651,24 @@ export default function Users({
               {info.message}
             </div>
           )}
+          {info?.update_available && info.asset_name && (
+            <div className="plain" style={{ marginTop: 6 }}>
+              File: {info.asset_name}
+              {info.asset_size > 0
+                ? ` (${(info.asset_size / (1024 * 1024)).toFixed(1)} MB)`
+                : ""}
+            </div>
+          )}
           {updErr && <div className="formerror">{updErr}</div>}
           {updMsg && <div className="state-msg" style={{ marginTop: 0 }}>{updMsg}</div>}
+          {installResult && installResult.sha256 && (
+            <div className="state-msg" style={{ marginTop: 0 }}>
+              SHA-256 checked:{" "}
+              <span style={{ wordBreak: "break-all", fontFamily: "monospace", fontSize: 11 }}>
+                {installResult.sha256}
+              </span>
+            </div>
+          )}
           <div className="row" style={{ marginTop: 10 }}>
             <button onClick={() => void checkNow()} disabled={updBusy}>
               {updBusy ? "Checking..." : "Check for Updates"}

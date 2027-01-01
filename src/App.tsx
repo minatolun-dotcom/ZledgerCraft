@@ -27,11 +27,16 @@ export default function App() {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [session, setSession] = useState<SessionUser | null>(null);
   const [idleMinutes, setIdleMinutes] = useState(DEFAULT_IDLE_MINUTES);
+  const [checkUpdatesOnStartup, setCheckUpdatesOnStartup] = useState(true);
   const [authNotice, setAuthNotice] = useState("");
   const [companies, setCompanies] = useState<Company[]>([]);
   const [company, setCompany] = useState<Company | null>(null);
   const [view, setView] = useState<View>("companies");
-  const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const [banner, setBanner] = useState<{
+    kind: "info" | "error";
+    text: string;
+    sticky?: boolean;
+  } | null>(null);
   const [vtype, setVtype] = useState<VoucherType | null>(null);
   const [vkey, setVkey] = useState(0);
 
@@ -65,7 +70,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!banner) return;
+    if (!banner || banner.sticky) return;
     const t = setTimeout(() => setBanner(null), 8000);
     return () => clearTimeout(t);
   }, [banner]);
@@ -108,6 +113,29 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, idleMinutes]);
 
+  // Read GitHub Releases after sign-in when the startup check is on.
+  useEffect(() => {
+    if (!session || !checkUpdatesOnStartup) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const info = await api.checkUpdates(true);
+        if (!cancelled && info.update_available) {
+          setBanner({
+            kind: "info",
+            sticky: true,
+            text: `Update available: ZledgerCraft ${info.latest_version}. Open Users & Settings (U) to download and install it.`,
+          });
+        }
+      } catch {
+        // A failed startup check stays quiet. The panel shows errors when asked.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session, checkUpdatesOnStartup]);
+
   // Write a scheduled backup when the saved number of hours has passed.
   useEffect(() => {
     if (!session) return;
@@ -139,6 +167,7 @@ export default function App() {
     try {
       const s = await api.getAppSettings();
       if (s.idle_minutes) setIdleMinutes(s.idle_minutes);
+      setCheckUpdatesOnStartup(!!s.update_check_on_startup);
     } catch {
       // Keep the current idle value if the setting cannot be read.
     }
@@ -254,7 +283,10 @@ export default function App() {
           currentUser={session}
           onBack={() => setView("gateway")}
           notify={notify}
-          onSettingsSaved={(s: AppSettings) => setIdleMinutes(s.idle_minutes)}
+          onSettingsSaved={(s: AppSettings) => {
+            setIdleMinutes(s.idle_minutes);
+            setCheckUpdatesOnStartup(!!s.update_check_on_startup);
+          }}
         />
       )}
       {view === "gateway" && company && (

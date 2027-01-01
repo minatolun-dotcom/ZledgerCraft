@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.21.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.22.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -27,9 +27,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
   **Share books on the local network**, the app listens on the local network
   (port 48120) so other computers in the same network can open it in a
   browser. Check for Updates reads the latest release list from GitHub
-  (`api.github.com`) and downloads the update file from GitHub Releases only
-  when the owner presses Download and Install Update. It sends no personal
-  data.
+  (`api.github.com`). The same check runs once after sign-in when **Check for
+  updates at start** is on (default). The update file is downloaded from
+  GitHub Releases only when the owner presses Download and Install Update.
+  These calls send no personal data.
 
 The Windows installer is not signed yet. The free SignPath Foundation signing
 setup is in progress; see `docs/CODE_SIGNING.md`.
@@ -39,14 +40,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.21.0_amd64.AppImage
-./ZledgerCraft_2.21.0_amd64.AppImage
+chmod +x ZledgerCraft_2.22.0_amd64.AppImage
+./ZledgerCraft_2.22.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.21.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.22.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -404,7 +405,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.21.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.22.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -458,9 +459,12 @@ app, email or remote password reset, and signing keys.
   has voucher lines. An item with only opening stock (no vouchers) can still
   change them.
 - Update checks read GitHub Releases only (`minatolun-dotcom/ZledgerCraft`).
-  There is no background check, no silent install, no beta channel and no
-  rollback. The Windows installer step was not tested on this machine. A LAN
-  browser client cannot install the update.
+  With **Check for updates at start** on, the check runs once after sign-in.
+  There is no timed background check, no silent install, no beta channel and
+  no rollback. The Windows installer step was not tested on this machine. A
+  LAN browser client cannot install the update. For local tests,
+  `ZC_UPDATE_API_URL` can point the check to a loopback address; all other
+  update addresses must be `https://`.
 - LAN sharing is for one local network only. It uses plain HTTP (no
   encryption), one host computer that must stay on, and a fixed port (48120).
   There is no list of signed-in clients, no remote sign-out, no internet
@@ -491,6 +495,15 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ```bash
 ./scripts/independent_check.sh
 ```
+
+Release: push a tag `v*` (for example `v2.22.0`). The GitHub workflow builds
+both bundles and a `release` job creates the GitHub Release with the AppImage
+and the Windows installer. The update check in the app reads that release.
+
+Local update test: start a test server on `127.0.0.1` that answers
+`/releases/latest` with a GitHub-style release JSON, then start the app with
+`ZC_UPDATE_API_URL=http://127.0.0.1:PORT/releases/latest`. Only loopback
+addresses and `https://` are accepted.
 
 ## Layout
 
@@ -623,6 +636,21 @@ days 0).
   browser.
 - LAN browser clients can run the check, but the install works only in the
   host desktop window.
+
+## Update improvements (2.22.0)
+
+- **Check for updates at start.** App Settings has a new tick box, on by
+  default. After sign-in the app reads the latest GitHub release. When a
+  newer version exists, a notice shows at the top of the screen. A failed
+  check stays quiet. Turn the tick box off to stop the check.
+- **More update details.** When an update is offered, the Check for Updates
+  panel shows the file name and size. After a download, it shows the SHA-256
+  value that was checked.
+- **Release on tag push.** A `v*` tag push runs the GitHub workflow and
+  creates a GitHub Release with the AppImage and the Windows installer. The
+  app reads the files and their `sha256:` digests from that release.
+- **Local test address.** `ZC_UPDATE_API_URL` can point the update check to a
+  loopback address so a test server can act as GitHub.
 
 ## Local network (LAN) sharing (2.20.0)
 

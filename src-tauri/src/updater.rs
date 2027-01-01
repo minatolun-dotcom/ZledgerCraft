@@ -17,9 +17,28 @@ use std::path::Path;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-pub const REPO: &str = "minatolun-dotcom/ZledgerCraft";
 pub const API_URL: &str = "https://api.github.com/repos/minatolun-dotcom/ZledgerCraft/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/minatolun-dotcom/ZledgerCraft/releases";
+
+/// True for an update address the app may use. Public updates use HTTPS.
+/// A loopback address is also allowed so a test server can act as GitHub.
+pub fn allowed_update_url(url: &str) -> bool {
+    let u = url.trim();
+    (u.starts_with("https://") && u.len() > "https://".len())
+        || u.starts_with("http://127.0.0.1:")
+        || u.starts_with("http://127.0.0.1/")
+        || u.starts_with("http://localhost:")
+        || u.starts_with("http://localhost/")
+}
+
+/// Address of the latest-release API. `ZC_UPDATE_API_URL` can point to a
+/// loopback test server. Other values are ignored.
+fn api_url() -> String {
+    match std::env::var("ZC_UPDATE_API_URL") {
+        Ok(v) if allowed_update_url(&v) => v,
+        _ => API_URL.to_string(),
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Asset {
@@ -212,10 +231,11 @@ fn fetch_release_from(api_url: &str, user_agent: &str) -> Result<Release, String
 
 /// Read the latest GitHub release.
 pub fn fetch_release(current: &str) -> Result<Release, String> {
-    if !API_URL.starts_with("https://") {
+    let url = api_url();
+    if !allowed_update_url(&url) {
         return Err("The update address must start with https://".into());
     }
-    fetch_release_from(API_URL, &format!("ZledgerCraft/{}", current))
+    fetch_release_from(&url, &format!("ZledgerCraft/{}", current))
 }
 
 /// Status shown before the user asks for a GitHub check.
@@ -249,9 +269,9 @@ pub fn latest_release_page(current: &str) -> Result<String, String> {
     }
 }
 
-/// Download a file over HTTPS. Used for the release asset.
+/// Download a release file. HTTPS only, or a loopback test server.
 pub fn download_file(url: &str, dest: &Path) -> Result<(), String> {
-    if !url.starts_with("https://") {
+    if !allowed_update_url(url) {
         return Err("The update file address must start with https://".into());
     }
     download_file_any(url, dest)

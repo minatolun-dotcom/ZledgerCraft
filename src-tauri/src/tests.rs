@@ -6593,26 +6593,36 @@ fn app_settings_limits_and_idle_check() {
     assert_eq!(defaults.auto_backup_keep, 5);
 
     assert_eq!(defaults.auto_backup_hours, 0);
-    let err = auth::set_app_settings(&conn, 4, 5, 0).unwrap_err();
+    assert!(defaults.update_check_on_startup);
+    let err = auth::set_app_settings(&conn, 4, 5, 0, true).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 121, 5, 0).unwrap_err();
+    let err = auth::set_app_settings(&conn, 121, 5, 0, true).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 0, 0).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 0, 0, true).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 21, 0).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 21, 0, true).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 5, 25).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 5, 25, true).unwrap_err();
     assert!(err.contains("between 0 and 24"), "{}", err);
 
     auth::set_current_user("Asha");
-    let saved = auth::set_app_settings(&conn, 30, 8, 4).unwrap();
+    let saved = auth::set_app_settings(&conn, 30, 8, 4, false).unwrap();
     assert_eq!(saved.idle_minutes, 30);
     assert_eq!(saved.auto_backup_keep, 8);
     assert_eq!(saved.auto_backup_hours, 4);
+    assert!(!saved.update_check_on_startup);
     let again = auth::app_settings(&conn).unwrap();
     assert_eq!(again.idle_minutes, 30);
     assert_eq!(again.auto_backup_keep, 8);
     assert_eq!(again.auto_backup_hours, 4);
+    assert!(!again.update_check_on_startup);
+    // A stored garbage value does not turn the startup check off.
+    auth::set_setting(&conn, "update_check_on_startup", "yes").unwrap();
+    assert!(auth::update_check_on_startup(&conn).unwrap());
+    auth::set_setting(&conn, "update_check_on_startup", "0").unwrap();
+    assert!(!auth::update_check_on_startup(&conn).unwrap());
+    auth::set_setting(&conn, "update_check_on_startup", "1").unwrap();
+    assert!(auth::update_check_on_startup(&conn).unwrap());
     let audit: (String, String) = conn
         .query_row(
             "SELECT user_name, detail FROM audit_log WHERE action = 'set' AND entity = 'setting' ORDER BY id DESC LIMIT 1",
@@ -6622,6 +6632,7 @@ fn app_settings_limits_and_idle_check() {
         .unwrap();
     assert_eq!(audit.0, "Asha");
     assert!(audit.1.contains("Idle lock 30 min"), "{}", audit.1);
+    assert!(audit.1.contains("check updates on startup off"), "{}", audit.1);
 
     // Idle check follows the chosen minutes.
     use std::time::{Duration, Instant};
@@ -7766,22 +7777,23 @@ fn update_download_checks_sha256_and_replaces_appimage() {
     let addr = listener.local_addr().unwrap();
     let served = body.clone();
     let server = std::thread::spawn(move || {
-        if let Ok((mut s, _)) = listener.accept() {
-            use std::io::{Read, Write};
-            let mut buf = [0u8; 1024];
-            let _ = s.read(&mut buf);
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                served.len()
-            );
-            let _ = s.write_all(head.as_bytes());
-            let _ = s.write_all(&served);
-            let _ = s.flush();
+        for _ in 0..2 {
+            if let Ok((mut s, _)) = listener.accept() {
+                use std::io::{Read, Write};
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    served.len()
+                );
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&served);
+                let _ = s.flush();
+            }
         }
     });
     let dest = dir.join("download.AppImage");
     download_file_any(&format!("http://{}/asset", addr), &dest).unwrap();
-    server.join().unwrap();
     assert_eq!(std::fs::read(&dest).unwrap(), body);
     let sha = sha256_file(&dest).unwrap();
     assert_eq!(verify_file(&dest, body.len() as u64, &sha).unwrap(), sha);
@@ -7794,10 +7806,19 @@ fn update_download_checks_sha256_and_replaces_appimage() {
     assert!(verify_file(&dest, 0, "")
         .unwrap_err()
         .contains("no SHA-256 checksum"));
-    // The public download call refuses plain http.
-    assert!(download_file(&format!("http://{}/asset", addr), &dest)
+    // The public download call refuses plain http, except a loopback test server.
+    assert!(download_file(&format!("http://{}/asset", addr), &dest).is_ok());
+    server.join().unwrap();
+    assert!(download_file("http://example.com/asset", &dest)
         .unwrap_err()
         .contains("https://"));
+    assert!(allowed_update_url("https://github.com/x/y"));
+    assert!(allowed_update_url("http://127.0.0.1:8080/latest"));
+    assert!(allowed_update_url("http://localhost:9000/latest"));
+    assert!(!allowed_update_url("http://github.com/x"));
+    assert!(!allowed_update_url("https://"));
+    assert!(!allowed_update_url("http://127.0.0.1.evil.com/x"));
+    assert!(!allowed_update_url(""));
 
     // Replace the running AppImage file with the checked new file.
     let target = dir.join("ZledgerCraft_old_amd64.AppImage");

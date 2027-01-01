@@ -7,7 +7,7 @@ on:
       - "v*"
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -118,3 +118,28 @@ jobs:
           name: ZledgerCraft-linux-appimage
           path: src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+
+  release:
+    # A tag push (v*) publishes a GitHub Release with both build files.
+    # The app update check reads the latest release and its sha256 digests.
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build files
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List build files
+        run: ls -lR dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.AppImage
+            dist/*.exe
+          generate_release_notes: true
+          fail_on_unmatched_files: true

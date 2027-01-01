@@ -278,15 +278,15 @@ pub fn get_app_settings_inner(state: &AppState) -> Result<AppSettings, String> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn set_app_settings( state: State<AppState>, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, ) -> Result<AppSettings, String> {
-    set_app_settings_inner(state.inner(), idle_minutes, auto_backup_keep, auto_backup_hours)
+pub fn set_app_settings( state: State<AppState>, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool, ) -> Result<AppSettings, String> {
+    set_app_settings_inner(state.inner(), idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)
 }
 
 /// Inner body of `set_app_settings`, shared by the Tauri command and the LAN API.
-pub fn set_app_settings_inner(state: &AppState, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64) -> Result<AppSettings, String> {
+pub fn set_app_settings_inner(state: &AppState, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool) -> Result<AppSettings, String> {
     require_session(&state, auth::PERM_SETTINGS)?;
     let conn = lock(&state)?;
-    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep, auto_backup_hours)
+    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)
 }
 
 #[tauri::command(rename_all = "snake_case")]

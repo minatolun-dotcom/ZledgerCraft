@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.24.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.25.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -40,14 +40,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.24.0_amd64.AppImage
-./ZledgerCraft_2.24.0_amd64.AppImage
+chmod +x ZledgerCraft_2.25.0_amd64.AppImage
+./ZledgerCraft_2.25.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.24.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.25.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -405,7 +405,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.24.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.25.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -441,8 +441,8 @@ app, email or remote password reset, and signing keys.
   per statement row. A manual pick needs the same amount and direction and wins
   over the automatic match. Statement import reads `.csv` or `.xlsx` (first
   sheet) files. There is no OFX/QIF import or fuzzy narration match.
-- CSV and JSON export ask for a folder in the desktop app. A LAN browser client
-  writes to the host app data `exports/` folder.
+- CSV, JSON and PDF export ask for a folder in the desktop app. A LAN browser
+  client writes to the host app data `exports/` folder.
 - After 5 wrong passwords for one user name, sign-in for that name is locked
   for 5 minutes. The count is in memory and clears on app restart.
 - CSV and Excel (`.xlsx`) import reads only from the app data `imports/`
@@ -454,8 +454,9 @@ app, email or remote password reset, and signing keys.
   stays open (0 = off). A backup can be restored only from the app. Password
   recovery uses a one-time code made in Users & Settings for your own account;
   there is no email reset.
-- The invoice print view uses the webview print dialog. There is no saved PDF
-  template or custom print format editor.
+- The invoice and report screens have **Save PDF**, which writes a plain text
+  PDF built in the app. Print / PDF still opens the webview print dialog.
+  There is no PDF template, fancy invoice layout or custom print format editor.
 - The lock date applies to vouchers only. Masters and company details are not
   locked.
 - Opening quantity and opening rate on a stock item are fixed once the item
@@ -502,7 +503,7 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ./scripts/independent_check.sh
 ```
 
-Release: push a tag `v*` (for example `v2.24.0`). The GitHub workflow builds
+Release: push a tag `v*` (for example `v2.25.0`). The GitHub workflow builds
 both bundles and a `release` job creates the GitHub Release with the AppImage,
 the Windows installer and a `SHA256SUMS` file. The update check in the app
 reads that release.
@@ -519,6 +520,7 @@ src/                     React/TS frontend (screens, api, gst helpers, theme)
 src-tauri/src/db.rs      SQLite schema + migrations + seed data
 src-tauri/src/lan.rs     LAN web server (static app + JSON API, port 48120)
 src-tauri/src/updater.rs GitHub Releases update check, download and install
+src-tauri/src/pdf.rs     built-in plain PDF writer
 src-tauri/src/lan_dispatch.rs  Generated command routes for the LAN API
 src-tauri/src/models.rs  DTOs
 src-tauri/src/core.rs    companies, masters, vouchers, returns, backup, audit
@@ -643,6 +645,13 @@ days 0).
   browser.
 - LAN browser clients can run the check, but the install works only in the
   host desktop window.
+
+## Saved PDF (2.25.0)
+
+- **Save PDF** on the invoice print view and on the report screens with
+  Export CSV. It asks for a folder and saves `<name>-<time>.pdf`. The PDF is
+  plain text and tables: title, short lines, tables, page breaks and page
+  numbers. Rupee marks show as `Rs.`.
 
 ## Export folder and sign-in limit (2.24.0)
 

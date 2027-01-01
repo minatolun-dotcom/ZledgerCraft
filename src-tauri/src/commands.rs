@@ -1724,6 +1724,20 @@ pub fn export_json_inner(app: AppHandle, state: &AppState, file_stem: String, co
     core::export_json(&conn, &dir, &file_stem, &content)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub fn save_pdf( app: AppHandle, state: State<AppState>, file_stem: String, title: String, lines: Vec<String>, tables: Vec<crate::pdf::PdfTable>, folder: Option<String>, ) -> Result<String, String> {
+    save_pdf_inner(app, state.inner(), file_stem, title, lines, tables, folder)
+}
+
+/// Inner body of `save_pdf`, shared by the Tauri command and the LAN API.
+pub fn save_pdf_inner(app: AppHandle, state: &AppState, file_stem: String, title: String, lines: Vec<String>, tables: Vec<crate::pdf::PdfTable>, folder: Option<String>) -> Result<String, String> {
+    let _user = require_session(&state, auth::PERM_EXPORT)?;
+    let conn = lock(&state)?;
+    let dir = export_dir(&app, folder)?;
+    let bytes = crate::pdf::build_pdf(&title, &lines, &tables)?;
+    core::export_pdf(&conn, &dir, &file_stem, &bytes)
+}
+
 
 // ---------------- Phase 8: Payroll ----------------
 

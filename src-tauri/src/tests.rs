@@ -6459,6 +6459,61 @@ fn login_rate_limit_locks_a_user_name_after_five_wrong_passwords() {
 }
 
 #[test]
+fn pdf_writer_makes_pages_tables_and_escapes_text() {
+    use crate::pdf::{build_pdf, PdfTable};
+    let table = PdfTable {
+        header: vec!["Item".into(), "Amount".into()],
+        rows: (0..60)
+            .map(|i| vec![format!("Column (A) {}", i), format!("₹{}", i + 1)])
+            .collect(),
+    };
+    let bytes = build_pdf(
+        "Tax Invoice",
+        &["ZledgerCraft Demo".into(), "Back\\slash".into(), "A long line that is wrapped across the page because it has many words in it and it must read well in the PDF file that we write here.".into()],
+        &[table],
+    )
+    .unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4\n"));
+    assert!(bytes.ends_with(b"%%EOF\n"));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/Type /Catalog"));
+    // 60 rows on a 595 point tall page need more than one page.
+    let pages = text.matches("/Type /Page ").count();
+    assert!(pages >= 2, "pages {}", pages);
+    assert!(text.contains("Page 1 of "));
+    assert!(text.contains("Tax Invoice"));
+    assert!(text.contains("ZledgerCraft Demo"));
+    // Rupee marks become ASCII and brackets are escaped.
+    assert!(text.contains("Rs.1"));
+    assert!(text.contains("Column \\(A\\) 0"));
+    assert!(text.contains("Back\\\\slash"));
+    assert!(!text.contains('₹'));
+    // No text (empty tables) still gives a valid one page file.
+    let small = build_pdf("Empty", &[], &[]).unwrap();
+    let s = String::from_utf8_lossy(&small);
+    assert!(s.contains("/Count 1"));
+    assert!(build_pdf(&"x".repeat(201), &[], &[]).is_err());
+    let many = PdfTable { header: vec![], rows: vec![vec!["a".into()]; 5001] };
+    assert!(build_pdf("Big", &[], &[many]).unwrap_err().contains("too many rows"));
+    // Export writes the file and an audit row.
+    let dir = temp_import_dir("pdf");
+    let conn = db::open_in_memory().unwrap();
+    let path = core::export_pdf(&conn, &dir, "invoice-42", &small).unwrap();
+    assert!(path.ends_with(".pdf"));
+    assert_eq!(std::fs::read(&path).unwrap(), small);
+    assert!(core::export_pdf(&conn, &dir, "../bad", &small).is_err());
+    let detail: String = conn
+        .query_row(
+            "SELECT detail FROM audit_log WHERE action = 'export' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(detail.contains("invoice-42.pdf"), "{}", detail);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn old_database_without_users_gets_owner_and_keeps_data() {
     let mut conn = db::open_in_memory().unwrap();
     let company = core::create_company(

@@ -1496,6 +1496,14 @@ export const api = {
     call<HealthCheckReport>("health_check", { company_id, as_on }),
   exportJson: (file_stem: string, content: string, folder?: string | null) =>
     call<string>("export_json", { file_stem, content, folder: folder ?? null }),
+  savePdf: (
+    file_stem: string,
+    title: string,
+    lines: string[],
+    tables: { header: string[]; rows: string[][] }[],
+    folder?: string | null
+  ) =>
+    call<string>("save_pdf", { file_stem, title, lines, tables, folder: folder ?? null }),
 
 
   // groups

@@ -8,6 +8,7 @@ mod lan_dispatch;
 mod login_limit;
 mod models;
 mod payroll;
+mod pdf;
 mod reports;
 mod updater;
 mod xlsx;
@@ -166,6 +167,7 @@ pub fn run() {
             commands::exception_report,
             commands::health_check,
             commands::export_json,
+            commands::save_pdf,
             commands::list_pay_heads,
             commands::create_pay_head,
             commands::update_pay_head,

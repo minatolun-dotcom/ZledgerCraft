@@ -133,6 +133,16 @@ pub fn dispatch_with_app(
             let out = crate::commands::export_json_inner(app.clone(), state, file_stem, content, folder)?;
             to_value(out)
         })()),
+        "save_pdf" => Some((|| -> Result<Value, String> {
+            let app = app.ok_or("This action is only available in the desktop app.")?;
+            let file_stem: String = arg(args, "file_stem")?;
+            let title: String = arg(args, "title")?;
+            let lines: Vec<String> = arg(args, "lines")?;
+            let tables: Vec<crate::pdf::PdfTable> = arg(args, "tables")?;
+            let folder: Option<String> = arg(args, "folder")?;
+            let out = crate::commands::save_pdf_inner(app.clone(), state, file_stem, title, lines, tables, folder)?;
+            to_value(out)
+        })()),
         "set_lan_share" => Some((|| -> Result<Value, String> {
             let app = app.ok_or("This action is only available in the desktop app.")?;
             let enabled: bool = arg(args, "enabled")?;
@@ -858,6 +868,7 @@ fn app_commands(cmd: &str) -> Option<()> {
         "close_financial_year" => Some(()),
         "export_gstr1_json" => Some(()),
         "export_json" => Some(()),
+        "save_pdf" => Some(()),
         "set_lan_share" => Some(()),
         _ => None,
     }

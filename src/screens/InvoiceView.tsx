@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, voucherTitle, type Company, type Ledger, type VoucherDetail } from "../api";
+import { api, errMsg, voucherTitle, type Company, type Ledger, type VoucherDetail } from "../api";
 import { Screen, useGlobalKeys } from "../components";
 import { formatDate, formatPaise, formatQty } from "../format";
 import { amountInWords } from "../amountInWords";
+import { savePdfFrom } from "../pdf";
 
 function documentTitle(t: string): string {
   switch (t) {
@@ -29,6 +30,7 @@ export default function InvoiceView({
   onBack: () => void;
 }) {
   const [party, setParty] = useState<Ledger | null>(null);
+  const [pdfMsg, setPdfMsg] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -70,13 +72,31 @@ export default function InvoiceView({
   const partyState = party?.state ?? voucher.party_state ?? "";
   const cur = company.currency;
 
+  async function savePdf() {
+    setPdfMsg("");
+    try {
+      const root = document.querySelector(".invoice-print");
+      if (!root) return;
+      const path = await savePdfFrom(root, `invoice-${voucher.voucher_no}`, title);
+      if (path) setPdfMsg(`PDF saved: ${path}`);
+    } catch (e) {
+      setPdfMsg(errMsg(e));
+    }
+  }
+
   return (
     <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
       <div className="doc-head no-print">
         <button className="primary" onClick={() => window.print()}>
           Print / PDF
         </button>
+        <button onClick={() => void savePdf()}>Save PDF</button>
         <button onClick={onBack}>Back (Esc)</button>
+        {pdfMsg && (
+          <span className="plain" style={{ fontSize: 12 }}>
+            {pdfMsg}
+          </span>
+        )}
       </div>
       <div className="invoice-print">
         <div className="inv-head">

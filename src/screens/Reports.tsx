@@ -41,6 +41,7 @@ import {
 import { Combobox, DateInput, Loading, Modal, Screen, isTyping, useGlobalKeys, useScrollSel } from "../components";
 import { defaultDate, drCr, formatDate, formatPaise, formatQty, formatRateBp } from "../format";
 import { amountInWords } from "../amountInWords";
+import { saveScreenPdf } from "../pdf";
 import DayBook from "./DayBook";
 import StatementView from "./StatementView";
 import HealthCheckView from "./HealthCheck";
@@ -442,6 +443,7 @@ function CsvExport({
 }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const run = useCallback(async () => {
     if (busy) return;
     setBusy(true);
@@ -457,6 +459,19 @@ function CsvExport({
       setBusy(false);
     }
   }, [busy, fileStem, header, rows]);
+  const runPdf = useCallback(async () => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    setMsg("");
+    try {
+      const path = await saveScreenPdf(fileStem);
+      if (path) setMsg(`PDF saved: ${path}`);
+    } catch (e) {
+      setMsg(errMsg(e));
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [pdfBusy, fileStem]);
   useGlobalKeys(
     (e) => {
       if (isTyping(e)) return;
@@ -471,6 +486,9 @@ function CsvExport({
     <div className="no-print" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
       <button onClick={() => void run()} disabled={busy}>
         Export CSV (X)
+      </button>
+      <button onClick={() => void runPdf()} disabled={pdfBusy}>
+        Save PDF
       </button>
       {msg && (
         <span className="plain" style={{ fontSize: 12 }}>

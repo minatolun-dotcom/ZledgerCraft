@@ -8470,6 +8470,25 @@ pub fn close_financial_year(
     })
 }
 
+pub fn export_pdf(
+    conn: &Connection,
+    exports_dir: &Path,
+    file_stem: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    if !valid_file_stem(file_stem) {
+        return Err("Invalid file name.".into());
+    }
+    let ts: String = conn
+        .query_row("SELECT strftime('%Y%m%d-%H%M%S', 'now', 'localtime')", [], |r| r.get(0))
+        .map_err(db_err)?;
+    std::fs::create_dir_all(exports_dir).map_err(|e| format!("Cannot create export folder: {}", e))?;
+    let path = exports_dir.join(format!("{}-{}.pdf", file_stem, ts));
+    std::fs::write(&path, bytes).map_err(|e| format!("Cannot write file: {}", e))?;
+    let _ = audit(conn, 0, "export", "file", None, &format!("Exported {}.pdf", file_stem));
+    Ok(path.to_string_lossy().to_string())
+}
+
 pub fn export_json(
     conn: &Connection,
     exports_dir: &Path,

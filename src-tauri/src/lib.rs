@@ -8,6 +8,7 @@ mod lan_dispatch;
 mod models;
 mod payroll;
 mod reports;
+mod updater;
 mod xlsx;
 
 #[cfg(test)]
@@ -62,8 +63,9 @@ pub fn run() {
             commands::recover_password,
             commands::get_app_settings,
             commands::set_app_settings,
-            commands::set_update_url,
             commands::check_updates,
+            commands::install_update,
+            commands::restart_app,
             commands::open_update_page,
             commands::list_companies,
             commands::create_company,

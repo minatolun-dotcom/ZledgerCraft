@@ -468,7 +468,23 @@ pub struct LanInfo {
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateInfo {
     pub current_version: String,
-    pub update_url: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub release_name: String,
+    pub asset_name: String,
+    pub asset_size: u64,
+    pub message: String,
+}
+
+/// Result of downloading and installing a GitHub release update.
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInstallResult {
+    pub version: String,
+    pub installed: bool,
+    pub needs_restart: bool,
+    pub path: String,
+    pub sha256: String,
     pub message: String,
 }
 

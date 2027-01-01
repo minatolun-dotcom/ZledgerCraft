@@ -6,6 +6,7 @@ import {
   type AppSettings,
   type LanInfo,
   type SessionUser,
+  type UpdateInstallResult,
   type UpdateInfo,
   type User,
   type UserRole,
@@ -48,9 +49,10 @@ export default function Users({
   const [recoveryCode, setRecoveryCode] = useState("");
 
   const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const [urlText, setUrlText] = useState("");
   const [updMsg, setUpdMsg] = useState("");
   const [updErr, setUpdErr] = useState("");
+  const [updBusy, setUpdBusy] = useState(false);
+  const [installResult, setInstallResult] = useState<UpdateInstallResult | null>(null);
 
   const [settings, setSettings] = useState<AppSettings>({
     idle_minutes: 15,
@@ -130,9 +132,8 @@ export default function Users({
 
   async function loadUpdate() {
     try {
-      const i = await api.checkUpdates();
+      const i = await api.checkUpdates(false);
       setInfo(i);
-      setUrlText(i.update_url);
       setUpdErr("");
     } catch (e) {
       setUpdErr(errMsg(e));
@@ -250,28 +251,19 @@ export default function Users({
     }
   }
 
-  async function saveUrl() {
-    setUpdMsg("");
-    setUpdErr("");
-    try {
-      const clean = await api.setUpdateUrl(urlText);
-      setUrlText(clean);
-      setUpdMsg(clean ? "Update page address saved." : "Update page address cleared.");
-      await loadUpdate();
-    } catch (e) {
-      setUpdErr(errMsg(e));
-    }
-  }
-
   async function checkNow() {
+    if (updBusy) return;
     setUpdMsg("");
     setUpdErr("");
+    setUpdBusy(true);
     try {
-      const i = await api.checkUpdates();
+      const i = await api.checkUpdates(true);
       setInfo(i);
-      setUrlText(i.update_url);
+      setInstallResult(null);
     } catch (e) {
       setUpdErr(errMsg(e));
+    } finally {
+      setUpdBusy(false);
     }
   }
 
@@ -280,7 +272,40 @@ export default function Users({
     setUpdErr("");
     try {
       await api.openUpdatePage();
-      setUpdMsg("The update page is open in your web browser.");
+      setUpdMsg("The release page is open in your web browser.");
+    } catch (e) {
+      setUpdErr(errMsg(e));
+    }
+  }
+
+  async function installNow() {
+    if (!info || updBusy) return;
+    if (
+      !await confirmDialog(
+        `Download and install ZledgerCraft ${info.latest_version} from GitHub Releases? The file is checked with its SHA-256 checksum.`
+      )
+    ) {
+      return;
+    }
+    setUpdMsg("");
+    setUpdErr("");
+    setUpdBusy(true);
+    try {
+      const result = await api.installUpdate();
+      setInstallResult(result);
+      setUpdMsg(result.message);
+      notify(result.message);
+    } catch (e) {
+      setUpdErr(errMsg(e));
+    } finally {
+      setUpdBusy(false);
+    }
+  }
+
+  async function restartNow() {
+    setUpdErr("");
+    try {
+      await api.restartApp();
     } catch (e) {
       setUpdErr(errMsg(e));
     }
@@ -599,16 +624,12 @@ export default function Users({
             <span>Current version</span>
             <span>{info ? info.current_version : "..."}</span>
           </div>
-          <div className="field" style={{ marginTop: 10 }}>
-            <label>Update Page</label>
-            <input
-              type="text"
-              value={urlText}
-              onChange={(e) => setUrlText(e.target.value)}
-              placeholder="https://..."
-              style={{ flex: 1, minWidth: 0 }}
-            />
-          </div>
+          {info && info.latest_version && (
+            <div className="kv">
+              <span>Latest release on GitHub</span>
+              <span>{info.latest_version}</span>
+            </div>
+          )}
           {info && (
             <div className="state-msg">
               {info.message}
@@ -617,19 +638,33 @@ export default function Users({
           {updErr && <div className="formerror">{updErr}</div>}
           {updMsg && <div className="state-msg" style={{ marginTop: 0 }}>{updMsg}</div>}
           <div className="row" style={{ marginTop: 10 }}>
-            <button onClick={() => void saveUrl()}>Save Address</button>
-            <button onClick={() => void checkNow()}>Check for Updates</button>
+            <button onClick={() => void checkNow()} disabled={updBusy}>
+              {updBusy ? "Checking..." : "Check for Updates"}
+            </button>
             <button
               className="primary"
-              onClick={() => void openPage()}
-              disabled={!info?.update_url}
+              onClick={() => void installNow()}
+              disabled={!info?.update_available || !info?.asset_name || updBusy}
             >
-              Open Update Page
+              {updBusy ? "Downloading..." : "Download and Install Update"}
             </button>
+            <button
+              onClick={() => void openPage()}
+              disabled={!info?.update_available && !info?.release_url}
+            >
+              Open Release Page
+            </button>
+            {installResult?.needs_restart && (
+              <button className="primary" onClick={() => void restartNow()}>
+                Restart Now
+              </button>
+            )}
           </div>
           <div className="state-msg">
-            The update check opens a web page in your browser. ZledgerCraft does not download or
-            install updates by itself.
+            Check for Updates reads the latest release of ZledgerCraft on GitHub
+            (github.com/minatolun-dotcom/ZledgerCraft). An update is downloaded from GitHub Releases
+            and checked with its SHA-256 checksum before it is installed. Needs an internet
+            connection.
           </div>
         </div>
       </div>

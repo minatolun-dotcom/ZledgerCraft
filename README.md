@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.20.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.21.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -26,8 +26,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
   operating it. The app makes no internet calls. When the owner turns on
   **Share books on the local network**, the app listens on the local network
   (port 48120) so other computers in the same network can open it in a
-  browser. The update check only opens the https web page set by the owner in
-  the default browser.
+  browser. Check for Updates reads the latest release list from GitHub
+  (`api.github.com`) and downloads the update file from GitHub Releases only
+  when the owner presses Download and Install Update. It sends no personal
+  data.
 
 The Windows installer is not signed yet. The free SignPath Foundation signing
 setup is in progress; see `docs/CODE_SIGNING.md`.
@@ -37,14 +39,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.20.0_amd64.AppImage
-./ZledgerCraft_2.20.0_amd64.AppImage
+chmod +x ZledgerCraft_2.21.0_amd64.AppImage
+./ZledgerCraft_2.21.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.20.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.21.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -402,7 +404,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.20.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.21.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -455,6 +457,10 @@ app, email or remote password reset, and signing keys.
 - Opening quantity and opening rate on a stock item are fixed once the item
   has voucher lines. An item with only opening stock (no vouchers) can still
   change them.
+- Update checks read GitHub Releases only (`minatolun-dotcom/ZledgerCraft`).
+  There is no background check, no silent install, no beta channel and no
+  rollback. The Windows installer step was not tested on this machine. A LAN
+  browser client cannot install the update.
 - LAN sharing is for one local network only. It uses plain HTTP (no
   encryption), one host computer that must stay on, and a fixed port (48120).
   There is no list of signed-in clients, no remote sign-out, no internet
@@ -492,6 +498,7 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 src/                     React/TS frontend (screens, api, gst helpers, theme)
 src-tauri/src/db.rs      SQLite schema + migrations + seed data
 src-tauri/src/lan.rs     LAN web server (static app + JSON API, port 48120)
+src-tauri/src/updater.rs GitHub Releases update check, download and install
 src-tauri/src/lan_dispatch.rs  Generated command routes for the LAN API
 src-tauri/src/models.rs  DTOs
 src-tauri/src/core.rs    companies, masters, vouchers, returns, backup, audit
@@ -593,6 +600,30 @@ days 0).
 - A file that is not a valid `.xlsx` file shows
   `Not a valid Excel (.xlsx) file.`
 
+## Updates from GitHub Releases (2.21.0)
+
+- **Check for Updates** in Users & Settings reads the latest release of
+  `minatolun-dotcom/ZledgerCraft` on GitHub (`api.github.com`). It shows the
+  current version, the latest release on GitHub and a message: a newer
+  version is available, or you are up to date. The old blank **Update Page**
+  field is removed. The check runs only when you press the button; it sends
+  no personal data.
+- **Download and Install Update** (owner) asks to confirm, downloads the
+  release file for this computer from GitHub Releases over HTTPS, checks the
+  file size and the release SHA-256 checksum, and installs it:
+  - Linux AppImage: copies the new file next to the running AppImage
+    (`$APPIMAGE`), sets it to 755 and renames it over the old file. Then
+    **Restart Now** restarts the app.
+  - Windows: downloads the installer to the app data `updates/` folder and
+    starts it.
+  - A release without a checksum, or with a wrong checksum, is refused.
+    When the app does not run from an AppImage, the file stays in `updates/`
+    and the message shows the path.
+- **Open Release Page** opens the latest release page on GitHub in the
+  browser.
+- LAN browser clients can run the check, but the install works only in the
+  host desktop window.
+
 ## Local network (LAN) sharing (2.20.0)
 
 - **Share the books on your local network.** Users & Settings (owner) has a
@@ -656,8 +687,8 @@ days 0).
   has user and date filters and a User column. Backup, restore, exports and
   imports also write audit rows. Old rows have no user name.
 - **Users & Settings** (owner, Gateway key `U`): add, edit, switch off and
-  delete users; change your own password; set the update page address;
-  Check for Updates (opens a web page in the browser, never downloads).
+  delete users; change your own password; Check for Updates (reads GitHub
+  Releases; owner can download and install the update, 2.21.0).
 - **Auto-backup on exit:** when a company exists, the app writes a backup
   on exit and keeps the last 5 auto backups. Manual backups and safety
   copies are never deleted. Restore verifies the database after copying.

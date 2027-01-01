@@ -286,7 +286,21 @@ export interface LanInfo {
 
 export interface UpdateInfo {
   current_version: string;
-  update_url: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  release_name: string;
+  asset_name: string;
+  asset_size: number;
+  message: string;
+}
+
+export interface UpdateInstallResult {
+  version: string;
+  installed: boolean;
+  needs_restart: boolean;
+  path: string;
+  sha256: string;
   message: string;
 }
 
@@ -1401,8 +1415,9 @@ export const api = {
   scheduledBackup: () => call<string | null>("scheduled_backup"),
   lanInfo: () => call<LanInfo>("lan_info"),
   setLanShare: (enabled: boolean) => call<LanInfo>("set_lan_share", { enabled }),
-  setUpdateUrl: (url: string) => call<string>("set_update_url", { url }),
-  checkUpdates: () => call<UpdateInfo>("check_updates"),
+  checkUpdates: (online: boolean) => call<UpdateInfo>("check_updates", { online }),
+  installUpdate: () => call<UpdateInstallResult>("install_update"),
+  restartApp: () => call<void>("restart_app"),
   openUpdatePage: () => call<void>("open_update_page"),
 
   // companies

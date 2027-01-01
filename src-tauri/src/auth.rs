@@ -616,54 +616,15 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), Stri
     Ok(())
 }
 
-pub fn valid_update_url(url: &str) -> Result<String, String> {
-    let t = url.trim();
-    if t.is_empty() {
-        return Ok(String::new());
-    }
-    if !t.starts_with("https://") {
-        return Err("Update page address must start with https://".into());
-    }
-    if t.chars().count() > 300 || t.chars().any(|c| c.is_whitespace()) {
-        return Err("Update page address is not valid.".into());
-    }
-    Ok(t.to_string())
-}
-
-pub fn set_update_url(conn: &Connection, url: &str) -> Result<String, String> {
-    let actor = current_user();
-    let clean = valid_update_url(url)?;
-    set_setting(conn, "update_url", &clean)?;
-    log_event(
-        conn,
-        &actor,
-        "set",
-        "setting",
-        None,
-        if clean.is_empty() {
-            "Update page address cleared"
-        } else {
-            "Update page address set"
-        },
-    )?;
-    Ok(clean)
-}
-
-pub fn update_info(conn: &Connection, current_version: &str) -> Result<UpdateInfo, String> {
-    let url = get_setting(conn, "update_url")?.unwrap_or_default();
-    let message = if url.is_empty() {
-        "No update page is set. The owner can set it in Users and Settings.".to_string()
-    } else {
-        format!(
-            "You are on version {}. Open the update page to look for a newer version. ZledgerCraft never downloads or installs an update by itself.",
-            current_version
-        )
-    };
-    Ok(UpdateInfo {
-        current_version: current_version.to_string(),
-        update_url: url,
-        message,
-    })
+/// Write an app-level audit row (no company).
+pub fn log_app_event(
+    conn: &Connection,
+    user_name: &str,
+    action: &str,
+    entity: &str,
+    detail: &str,
+) -> Result<(), String> {
+    log_event(conn, user_name, action, entity, None, detail)
 }
 
 // ---------------- App settings ----------------

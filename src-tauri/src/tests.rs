@@ -1852,7 +1852,7 @@ fn csv_export_neutralizes_formula_cells() {
 }
 
 #[test]
-fn auth_legacy_password_is_upgraded_on_login_and_http_update_url_is_rejected() {
+fn auth_legacy_password_is_upgraded_on_login() {
     let mut conn = db::open_in_memory().unwrap();
     let salt = "abc123";
     let old_hash = auth::legacy_hash_password("book1234", salt);
@@ -1876,12 +1876,6 @@ fn auth_legacy_password_is_upgraded_on_login_and_http_update_url_is_rejected() {
         &LoginInput { name: "Old".into(), password: "book1234".into() }
     )
     .is_ok());
-    assert_eq!(
-        auth::valid_update_url("http://example.com/updates").unwrap_err(),
-        "Update page address must start with https://"
-    );
-    assert!(auth::valid_update_url("https://example.com/updates").is_ok());
-    assert!(auth::valid_update_url("").is_ok());
     let _ = &mut conn;
 }
 
@@ -7660,4 +7654,165 @@ fn lan_http_login_sets_cookie_and_logout_clears_it() {
         auth::set_lan_share(&conn, false, "Asha").unwrap();
         assert!(!auth::lan_share(&conn).unwrap());
     }
+}
+
+// ---------------- Phase 30: updates from GitHub releases ----------------
+
+#[test]
+fn github_release_update_check_compares_versions_and_picks_assets() {
+    use crate::updater::*;
+    let json = r#"{
+      "tag_name": "v2.21.0",
+      "name": "ZledgerCraft 2.21.0",
+      "html_url": "https://github.com/minatolun-dotcom/ZledgerCraft/releases/tag/v2.21.0",
+      "assets": [
+        {"name": "ZledgerCraft_2.21.0_x64-setup.exe", "size": 100,
+         "browser_download_url": "https://github.com/minatolun-dotcom/ZledgerCraft/releases/download/v2.21.0/ZledgerCraft_2.21.0_x64-setup.exe",
+         "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+        {"name": "ZledgerCraft_2.21.0_amd64.AppImage", "size": 200,
+         "browser_download_url": "https://github.com/minatolun-dotcom/ZledgerCraft/releases/download/v2.21.0/ZledgerCraft_2.21.0_amd64.AppImage",
+         "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+      ]
+    }"#;
+    let release = parse_release(json).unwrap();
+    assert_eq!(release.tag_name, "v2.21.0");
+    let linux = build_info(&release, "2.20.0", "linux");
+    assert_eq!(linux.current_version, "2.20.0");
+    assert_eq!(linux.latest_version, "2.21.0");
+    assert!(linux.update_available);
+    assert_eq!(linux.asset_name, "ZledgerCraft_2.21.0_amd64.AppImage");
+    assert_eq!(linux.asset_size, 200);
+    assert_eq!(
+        linux.release_url,
+        "https://github.com/minatolun-dotcom/ZledgerCraft/releases/tag/v2.21.0"
+    );
+    assert_eq!(
+        linux.message,
+        "Version 2.21.0 is available on GitHub. You have 2.20.0."
+    );
+    let windows = build_info(&release, "2.20.0", "windows");
+    assert_eq!(windows.asset_name, "ZledgerCraft_2.21.0_x64-setup.exe");
+    let same = build_info(&release, "2.21.0", "linux");
+    assert!(!same.update_available);
+    assert!(same.message.starts_with("You are up to date."));
+    let other = build_info(&release, "2.20.0", "other");
+    assert!(other.update_available);
+    assert_eq!(other.asset_name, "");
+    assert!(other.message.contains("no file for this computer"));
+
+    // An older release on GitHub is not offered as an update.
+    let older = parse_release(
+        r#"{"tag_name":"v2.14.0","html_url":"https://github.com/minatolun-dotcom/ZledgerCraft/releases/tag/v2.14.0",
+            "assets":[{"name":"ZledgerCraft_2.14.0_amd64.AppImage","size":10,
+            "browser_download_url":"https://github.com/x/y","digest":null}]}"#,
+    )
+    .unwrap();
+    let info = build_info(&older, "2.20.0", "linux");
+    assert!(!info.update_available);
+    assert!(info
+        .message
+        .contains("You are up to date. The newest GitHub release is 2.14.0"));
+
+    // A release with no file for this computer still shows the release page.
+    let no_linux = parse_release(
+        r#"{"tag_name":"v2.22.0","html_url":"https://github.com/minatolun-dotcom/ZledgerCraft/releases/tag/v2.22.0",
+            "assets":[{"name":"ZledgerCraft_2.22.0_x64-setup.exe","size":1,
+            "browser_download_url":"https://github.com/x/y","digest":null}]}"#,
+    )
+    .unwrap();
+    let info = build_info(&no_linux, "2.20.0", "linux");
+    assert!(info.update_available);
+    assert_eq!(info.asset_name, "");
+    assert!(info.message.contains("no file for this computer"));
+
+    // A tag that cannot be read is never offered as an update.
+    let odd = parse_release(r#"{"tag_name":"nightly","assets":[]}"#).unwrap();
+    let info = build_info(&odd, "2.20.0", "linux");
+    assert!(!info.update_available);
+    assert!(info.message.contains("Could not read the release version"));
+    assert_eq!(info.release_url, RELEASES_PAGE);
+
+    // Version compare and digest helpers.
+    assert_eq!(version_of("v2.21.0"), "2.21.0");
+    assert!(is_newer("2.21.0", "2.20.0"));
+    assert!(is_newer("2.20.1", "2.20.0"));
+    assert!(is_newer("3.0", "2.99.9"));
+    assert!(!is_newer("2.20.0", "2.20"));
+    assert!(!is_newer("2.20.0", "2.20.0"));
+    assert!(!is_newer("nightly", "2.20.0"));
+    let hex = "b".repeat(64);
+    assert_eq!(digest_sha256(&format!("sha256:{}", hex)).as_deref(), Some(hex.as_str()));
+    assert_eq!(digest_sha256("md5:abc"), None);
+    assert_eq!(digest_sha256("sha256:xyz"), None);
+    assert!(parse_release("not json").is_err());
+    assert!(parse_release("{}").is_err());
+    let idle = idle_info("2.21.0");
+    assert_eq!(idle.current_version, "2.21.0");
+    assert!(!idle.update_available);
+
+    // An answer without release fields but a version tag works.
+    let bare = parse_release(r#"{"tag_name":"v2.21.0"}"#).unwrap();
+    let info = build_info(&bare, "2.20.0", "linux");
+    assert_eq!(info.release_url, RELEASES_PAGE);
+    assert_eq!(info.asset_name, "");
+}
+
+#[test]
+fn update_download_checks_sha256_and_replaces_appimage() {
+    use crate::updater::*;
+    let dir = temp_import_dir("updater");
+    let body = b"new appimage bytes".to_vec();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = body.clone();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            use std::io::{Read, Write};
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                served.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&served);
+            let _ = s.flush();
+        }
+    });
+    let dest = dir.join("download.AppImage");
+    download_file_any(&format!("http://{}/asset", addr), &dest).unwrap();
+    server.join().unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    let sha = sha256_file(&dest).unwrap();
+    assert_eq!(verify_file(&dest, body.len() as u64, &sha).unwrap(), sha);
+    assert!(verify_file(&dest, body.len() as u64 + 1, &sha)
+        .unwrap_err()
+        .contains("wrong size"));
+    assert!(verify_file(&dest, body.len() as u64, &"0".repeat(64))
+        .unwrap_err()
+        .contains("checksum"));
+    assert!(verify_file(&dest, 0, "")
+        .unwrap_err()
+        .contains("no SHA-256 checksum"));
+    // The public download call refuses plain http.
+    assert!(download_file(&format!("http://{}/asset", addr), &dest)
+        .unwrap_err()
+        .contains("https://"));
+
+    // Replace the running AppImage file with the checked new file.
+    let target = dir.join("ZledgerCraft_old_amd64.AppImage");
+    std::fs::write(&target, b"old appimage bytes").unwrap();
+    replace_file(&dest, &target, &sha).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), body);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+    // A wrong checksum leaves the old file alone.
+    let other = dir.join("other.AppImage");
+    std::fs::write(&other, b"second new file").unwrap();
+    assert!(replace_file(&other, &target, &"0".repeat(64)).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), body);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -211,13 +211,9 @@ pub fn dispatch_core(state: &AppState, cmd: &str, args: &Value) -> Result<Value,
             let out = crate::commands::recover_password_inner(state, name, code, new_password)?;
             to_value(out)
         }
-        "set_update_url" => {
-        let url: String = arg(args, "url")?;
-            let out = crate::commands::set_update_url_inner(state, url)?;
-            to_value(out)
-        }
         "check_updates" => {
-            let out = crate::commands::check_updates_inner(state)?;
+        let online: bool = arg(args, "online")?;
+            let out = crate::commands::check_updates_inner(state, online)?;
             to_value(out)
         }
         "open_update_page" => {

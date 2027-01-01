@@ -316,27 +316,59 @@ pub fn recover_password_inner(state: &AppState, name: String, code: String, new_
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn set_update_url(state: State<AppState>, url: String) -> Result<String, String> {
-    set_update_url_inner(state.inner(), url)
-}
-
-/// Inner body of `set_update_url`, shared by the Tauri command and the LAN API.
-pub fn set_update_url_inner(state: &AppState, url: String) -> Result<String, String> {
-    require_session(&state, auth::PERM_SETTINGS)?;
-    let conn = lock(&state)?;
-    auth::set_update_url(&conn, &url)
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub fn check_updates(state: State<AppState>) -> Result<UpdateInfo, String> {
-    check_updates_inner(state.inner())
+pub async fn check_updates(state: State<'_, AppState>, online: bool) -> Result<UpdateInfo, String> {
+    require_session(&state, auth::PERM_READ)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = env!("CARGO_PKG_VERSION");
+        if online {
+            crate::updater::check_remote(current)
+        } else {
+            Ok(crate::updater::idle_info(current))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Inner body of `check_updates`, shared by the Tauri command and the LAN API.
-pub fn check_updates_inner(state: &AppState) -> Result<UpdateInfo, String> {
+pub fn check_updates_inner(state: &AppState, online: bool) -> Result<UpdateInfo, String> {
     require_session(&state, auth::PERM_READ)?;
-    let conn = lock(&state)?;
-    auth::update_info(&conn, env!("CARGO_PKG_VERSION"))
+    let current = env!("CARGO_PKG_VERSION");
+    if online {
+        crate::updater::check_remote(current)
+    } else {
+        Ok(crate::updater::idle_info(current))
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UpdateInstallResult, String> {
+    require_session(&state, auth::PERM_SETTINGS)?;
+    let worker = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let inner_state = worker.state::<AppState>();
+        install_update_inner(worker.clone(), inner_state.inner())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Inner body of `install_update`, shared by the Tauri command and the LAN API.
+pub fn install_update_inner(
+    app: AppHandle,
+    state: &AppState,
+) -> Result<UpdateInstallResult, String> {
+    if current_token() != LOCAL_TOKEN {
+        return Err(
+            "Install the update on the computer that runs the app. Open ZledgerCraft there and try again."
+                .into(),
+        );
+    }
+    let actor = require_session(&state, auth::PERM_SETTINGS)?;
+    crate::updater::install(&app, state, &actor.name)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -347,12 +379,7 @@ pub fn open_update_page(state: State<AppState>) -> Result<(), String> {
 /// Inner body of `open_update_page`, shared by the Tauri command and the LAN API.
 pub fn open_update_page_inner(state: &AppState) -> Result<(), String> {
     require_session(&state, auth::PERM_READ)?;
-    let conn = lock(&state)?;
-    let url = auth::get_setting(&conn, "update_url")?.unwrap_or_default();
-    if url.is_empty() {
-        return Err("No update page is set. Ask the owner to set it.".into());
-    }
-    let url = auth::valid_update_url(&url)?;
+    let url = crate::updater::latest_release_page(env!("CARGO_PKG_VERSION"))?;
     #[cfg(target_os = "linux")]
     let spawned = std::process::Command::new("xdg-open").arg(&url).spawn();
     #[cfg(target_os = "macos")]
@@ -363,6 +390,15 @@ pub fn open_update_page_inner(state: &AppState) -> Result<(), String> {
         .spawn();
     spawned.map_err(|e| format!("Could not open the web browser: {}", e))?;
     Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn restart_app(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    require_session(&state, auth::PERM_READ)?;
+    if current_token() != LOCAL_TOKEN {
+        return Err("Restart the app on the computer that runs it.".into());
+    }
+    app.restart()
 }
 
 #[tauri::command(rename_all = "snake_case")]

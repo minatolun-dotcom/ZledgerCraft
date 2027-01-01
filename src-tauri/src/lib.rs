@@ -5,6 +5,7 @@ mod db;
 mod lan;
 #[rustfmt::skip]
 mod lan_dispatch;
+mod login_limit;
 mod models;
 mod payroll;
 mod reports;
@@ -20,6 +21,7 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

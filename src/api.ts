@@ -1392,6 +1392,21 @@ export interface StatutoryReport {
   totals: StatutoryMonthTotal[];
 }
 
+// Ask for an export folder on the desktop app. Returns undefined in a browser
+// client (use the default exports folder), null when the user cancels, or the
+// chosen folder path.
+export async function chooseExportFolder(): Promise<string | null | undefined> {
+  const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  if (!w.__TAURI_INTERNALS__) return undefined;
+  try {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ directory: true, multiple: false, title: "Choose export folder" });
+    return typeof picked === "string" ? picked : null;
+  } catch {
+    return undefined;
+  }
+}
+
 export const api = {
   // Phase 9: sign in, users and updates
   authStatus: () => call<AuthStatus>("auth_status"),
@@ -1459,8 +1474,8 @@ export const api = {
   restoreEncryptedBackup: (name: string, passphrase: string) =>
     call<string>("restore_encrypted_backup", { name, passphrase }),
   verifyDatabase: () => call<DbHealth>("verify_database"),
-  exportCsv: (file_stem: string, header: string[], rows: string[][]) =>
-    call<string>("export_csv", { file_stem, header, rows }),
+  exportCsv: (file_stem: string, header: string[], rows: string[][], folder?: string | null) =>
+    call<string>("export_csv", { file_stem, header, rows, folder: folder ?? null }),
 
   // Phase 7
   listFinancialYears: (company_id: number) =>
@@ -1479,8 +1494,8 @@ export const api = {
     call<ExceptionReport>("exception_report", { company_id, as_on }),
   healthCheck: (company_id: number, as_on: string) =>
     call<HealthCheckReport>("health_check", { company_id, as_on }),
-  exportJson: (file_stem: string, content: string) =>
-    call<string>("export_json", { file_stem, content }),
+  exportJson: (file_stem: string, content: string, folder?: string | null) =>
+    call<string>("export_json", { file_stem, content, folder: folder ?? null }),
 
 
   // groups

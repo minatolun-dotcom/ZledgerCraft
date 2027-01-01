@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.23.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.24.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -40,14 +40,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.23.0_amd64.AppImage
-./ZledgerCraft_2.23.0_amd64.AppImage
+chmod +x ZledgerCraft_2.24.0_amd64.AppImage
+./ZledgerCraft_2.24.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.23.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.24.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -405,7 +405,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.23.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.24.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -441,7 +441,10 @@ app, email or remote password reset, and signing keys.
   per statement row. A manual pick needs the same amount and direction and wins
   over the automatic match. Statement import reads `.csv` or `.xlsx` (first
   sheet) files. There is no OFX/QIF import or fuzzy narration match.
-- CSV export writes to the app data `exports/` folder. There is no save dialog.
+- CSV and JSON export ask for a folder in the desktop app. A LAN browser client
+  writes to the host app data `exports/` folder.
+- After 5 wrong passwords for one user name, sign-in for that name is locked
+  for 5 minutes. The count is in memory and clears on app restart.
 - CSV and Excel (`.xlsx`) import reads only from the app data `imports/`
   folder. It creates new masters, or updates existing ones by name when
   **Update existing masters** is ticked. It does not delete or rename masters
@@ -499,7 +502,7 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ./scripts/independent_check.sh
 ```
 
-Release: push a tag `v*` (for example `v2.23.0`). The GitHub workflow builds
+Release: push a tag `v*` (for example `v2.24.0`). The GitHub workflow builds
 both bundles and a `release` job creates the GitHub Release with the AppImage,
 the Windows installer and a `SHA256SUMS` file. The update check in the app
 reads that release.
@@ -640,6 +643,15 @@ days 0).
   browser.
 - LAN browser clients can run the check, but the install works only in the
   host desktop window.
+
+## Export folder and sign-in limit (2.24.0)
+
+- **Choose export folder.** In the desktop app, CSV and JSON exports show a
+  folder dialog first. Cancel stops the export. The LAN browser client keeps
+  using the host `exports/` folder.
+- **Sign-in limit.** After 5 wrong passwords for the same user name, that
+  name is locked for 5 minutes. The message shows the minutes left. A good
+  sign in clears the count. Works for desktop and LAN clients.
 
 ## Update extras (2.23.0)
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
+  chooseExportFolder,
   errMsg,
   type AttendanceRow,
   type Company,
@@ -37,7 +38,9 @@ function CsvButton({
     setBusy(true);
     setMsg("");
     try {
-      const path = await api.exportCsv(fileStem, header, rows);
+      const folder = await chooseExportFolder();
+      if (folder === null) return;
+      const path = await api.exportCsv(fileStem, header, rows, folder ?? null);
       setMsg(`CSV saved: ${path}`);
     } catch (e) {
       setMsg(errMsg(e));

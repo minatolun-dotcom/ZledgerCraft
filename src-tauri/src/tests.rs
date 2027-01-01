@@ -6415,6 +6415,50 @@ fn auto_backup_keeps_last_n_and_restore_verifies() {
 }
 
 #[test]
+fn login_rate_limit_locks_a_user_name_after_five_wrong_passwords() {
+    use crate::login_limit::{LoginLimiter, LOCK_MINUTES, MAX_FAILS};
+    use std::time::{Duration, Instant};
+    let mut lim = LoginLimiter::default();
+    let t0 = Instant::now();
+    // Empty names are not counted or locked.
+    lim.record_fail("  ", t0);
+    assert!(lim.check("", t0).is_ok());
+    for i in 0..MAX_FAILS - 1 {
+        lim.record_fail("Asha", t0);
+        assert!(lim.check("asha", t0).is_ok(), "try {}", i + 1);
+    }
+    lim.record_fail("Asha", t0);
+    let err = lim.check(" ASHA ", t0).unwrap_err();
+    assert!(err.contains("Too many wrong passwords"), "{}", err);
+    assert!(err.contains("Try again in 5 minutes"), "{}", err);
+    // One minute later the lock still holds and the time left is smaller.
+    let err = lim.check("Asha", t0 + Duration::from_secs(60)).unwrap_err();
+    assert!(err.contains("4 minutes"), "{}", err);
+    // Other names are not locked.
+    assert!(lim.check("Ravi", t0).is_ok());
+    // The lock ends after the lock time.
+    assert!(lim
+        .check("Asha", t0 + Duration::from_secs(LOCK_MINUTES * 60))
+        .is_ok());
+    // A lock ends on its own and the count starts again.
+    lim.record_fail("Asha", t0);
+    lim.record_fail("Asha", t0 + Duration::from_secs(LOCK_MINUTES * 60 + 1));
+    assert!(lim.check("Asha", t0 + Duration::from_secs(LOCK_MINUTES * 60 + 1)).is_ok());
+    // A good sign in clears the wrong tries.
+    lim.record_ok(" ASHA ");
+    for _ in 0..MAX_FAILS - 1 {
+        lim.record_fail("Asha", t0);
+    }
+    assert!(lim.check("Asha", t0).is_ok());
+    // The lock minute text uses the singular for one minute.
+    lim.record_fail("Asha", t0);
+    let err = lim
+        .check("Asha", t0 + Duration::from_secs(LOCK_MINUTES * 60 - 30))
+        .unwrap_err();
+    assert!(err.contains("1 minute."), "{}", err);
+}
+
+#[test]
 fn old_database_without_users_gets_owner_and_keeps_data() {
     let mut conn = db::open_in_memory().unwrap();
     let company = core::create_company(

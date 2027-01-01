@@ -47,6 +47,7 @@ pub struct AppState {
     pub db: Mutex<Connection>,
     pub sessions: Mutex<HashMap<String, Session>>,
     pub lan: Mutex<LanHandle>,
+    pub login_limit: Mutex<crate::login_limit::LoginLimiter>,
 }
 
 impl AppState {
@@ -54,6 +55,7 @@ impl AppState {
         AppState {
             db: Mutex::new(conn),
             sessions: Mutex::new(HashMap::new()),
+            login_limit: Mutex::new(crate::login_limit::LoginLimiter::default()),
             lan: Mutex::new(LanHandle {
                 stop: None,
                 error: String::new(),
@@ -170,18 +172,33 @@ pub fn login(state: State<AppState>, input: LoginInput) -> Result<SessionUser, S
 
 /// Inner body of `login`, shared by the Tauri command and the LAN API.
 pub fn login_inner(state: &AppState, input: LoginInput) -> Result<SessionUser, String> {
+    let name = input.name.trim().to_string();
+    if !name.is_empty() {
+        let mut limiter = state.login_limit.lock().map_err(|e| e.to_string())?;
+        limiter.check(&name, std::time::Instant::now())?;
+    }
     let result = {
         let conn = lock(&state)?;
         auth::login(&conn, &input)
     };
     match result {
         Ok(user) => {
+            if !name.is_empty() {
+                if let Ok(mut limiter) = state.login_limit.lock() {
+                    limiter.record_ok(&name);
+                }
+            }
             start_session(&state, user.clone());
             Ok(user)
         }
         Err(err) => {
             if err == "Wrong user name or password." {
                 std::thread::sleep(std::time::Duration::from_millis(600));
+                if !name.is_empty() {
+                    if let Ok(mut limiter) = state.login_limit.lock() {
+                        limiter.record_fail(&name, std::time::Instant::now());
+                    }
+                }
             }
             Err(err)
         }
@@ -1264,16 +1281,30 @@ fn exports_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
+/// Export folder: the chosen folder when given, else the app exports folder.
+fn export_dir(app: &AppHandle, folder: Option<String>) -> Result<std::path::PathBuf, String> {
+    match folder {
+        Some(f) if !f.trim().is_empty() => {
+            let p = std::path::PathBuf::from(f.trim());
+            if !p.is_dir() {
+                return Err(format!("Export folder does not exist: {}", p.display()));
+            }
+            Ok(p)
+        }
+        _ => exports_dir(app),
+    }
+}
+
 #[tauri::command(rename_all = "snake_case")]
-pub fn export_csv( app: AppHandle, state: State<AppState>, file_stem: String, header: Vec<String>, rows: Vec<Vec<String>>, ) -> Result<String, String> {
-    export_csv_inner(app, state.inner(), file_stem, header, rows)
+pub fn export_csv( app: AppHandle, state: State<AppState>, file_stem: String, header: Vec<String>, rows: Vec<Vec<String>>, folder: Option<String>, ) -> Result<String, String> {
+    export_csv_inner(app, state.inner(), file_stem, header, rows, folder)
 }
 
 /// Inner body of `export_csv`, shared by the Tauri command and the LAN API.
-pub fn export_csv_inner(app: AppHandle, state: &AppState, file_stem: String, header: Vec<String>, rows: Vec<Vec<String>>) -> Result<String, String> {
+pub fn export_csv_inner(app: AppHandle, state: &AppState, file_stem: String, header: Vec<String>, rows: Vec<Vec<String>>, folder: Option<String>) -> Result<String, String> {
     let _user = require_session(&state, auth::PERM_EXPORT)?;
     let conn = lock(&state)?;
-    let dir = exports_dir(&app)?;
+    let dir = export_dir(&app, folder)?;
     core::export_csv(&conn, &dir, &file_stem, &header, &rows)
 }
 
@@ -1681,15 +1712,15 @@ pub fn health_check_inner(state: &AppState, company_id: i64, as_on: String) -> R
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn export_json( app: AppHandle, state: State<AppState>, file_stem: String, content: String, ) -> Result<String, String> {
-    export_json_inner(app, state.inner(), file_stem, content)
+pub fn export_json( app: AppHandle, state: State<AppState>, file_stem: String, content: String, folder: Option<String>, ) -> Result<String, String> {
+    export_json_inner(app, state.inner(), file_stem, content, folder)
 }
 
 /// Inner body of `export_json`, shared by the Tauri command and the LAN API.
-pub fn export_json_inner(app: AppHandle, state: &AppState, file_stem: String, content: String) -> Result<String, String> {
+pub fn export_json_inner(app: AppHandle, state: &AppState, file_stem: String, content: String, folder: Option<String>) -> Result<String, String> {
     let _user = require_session(&state, auth::PERM_EXPORT)?;
     let conn = lock(&state)?;
-    let dir = exports_dir(&app)?;
+    let dir = export_dir(&app, folder)?;
     core::export_json(&conn, &dir, &file_stem, &content)
 }
 

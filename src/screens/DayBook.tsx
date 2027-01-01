@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errMsg, voucherNoText, voucherTitle, type Company, type VoucherDetail } from "../api";
+import { api, chooseExportFolder, errMsg, voucherNoText, voucherTitle, type Company, type VoucherDetail } from "../api";
 import { DateInput, Loading, Modal, Screen, isTyping, useGlobalKeys } from "../components";
 import { confirmDialog } from "../confirm";
 import { defaultDate, formatDate, formatPaise, formatQty } from "../format";
@@ -112,6 +112,8 @@ export default function DayBook({
   async function exportCsv() {
     setExportMsg("");
     try {
+      const folder = await chooseExportFolder();
+      if (folder === null) return;
       const path = await api.exportCsv(
         "day-book",
         ["Date", "Voucher", "No", "Party", "Total", "Narration"],
@@ -122,7 +124,8 @@ export default function DayBook({
           v.party_name ?? "",
           (v.total / 100).toFixed(2),
           v.narration,
-        ])
+        ]),
+        folder ?? null
       );
       setExportMsg(`CSV saved: ${path}`);
       notify(`CSV saved: ${path}`);

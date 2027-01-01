@@ -73,7 +73,8 @@ pub fn dispatch_with_app(
             let file_stem: String = arg(args, "file_stem")?;
             let header: Vec<String> = arg(args, "header")?;
             let rows: Vec<Vec<String>> = arg(args, "rows")?;
-            let out = crate::commands::export_csv_inner(app.clone(), state, file_stem, header, rows)?;
+            let folder: Option<String> = arg(args, "folder")?;
+            let out = crate::commands::export_csv_inner(app.clone(), state, file_stem, header, rows, folder)?;
             to_value(out)
         })()),
         "backup_database" => Some((|| -> Result<Value, String> {
@@ -128,7 +129,8 @@ pub fn dispatch_with_app(
             let app = app.ok_or("This action is only available in the desktop app.")?;
             let file_stem: String = arg(args, "file_stem")?;
             let content: String = arg(args, "content")?;
-            let out = crate::commands::export_json_inner(app.clone(), state, file_stem, content)?;
+            let folder: Option<String> = arg(args, "folder")?;
+            let out = crate::commands::export_json_inner(app.clone(), state, file_stem, content, folder)?;
             to_value(out)
         })()),
         "set_lan_share" => Some((|| -> Result<Value, String> {

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  chooseExportFolder,
   errMsg,
   voucherTitle,
   type AuditRow,
@@ -446,7 +447,9 @@ function CsvExport({
     setBusy(true);
     setMsg("");
     try {
-      const path = await api.exportCsv(fileStem, header, rows);
+      const folder = await chooseExportFolder();
+      if (folder === null) return;
+      const path = await api.exportCsv(fileStem, header, rows, folder ?? null);
       setMsg(`CSV saved: ${path}`);
     } catch (e) {
       setMsg(errMsg(e));
@@ -3831,7 +3834,9 @@ function EInvoiceView({ company, onBack }: ViewProps) {
     setMsg("");
     try {
       const stem = `${kind}-invoice-${voucherId ?? "draft"}`;
-      const path = await api.exportJson(stem, file.json);
+      const folder = await chooseExportFolder();
+      if (folder === null) return;
+      const path = await api.exportJson(stem, file.json, folder ?? null);
       setMsg(`JSON saved: ${path}`);
     } catch (e) {
       setErr(errMsg(e));

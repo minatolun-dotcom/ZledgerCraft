@@ -65,6 +65,7 @@ pub fn run() {
             commands::set_app_settings,
             commands::check_updates,
             commands::install_update,
+            commands::rollback_update,
             commands::restart_app,
             commands::open_update_page,
             commands::list_companies,

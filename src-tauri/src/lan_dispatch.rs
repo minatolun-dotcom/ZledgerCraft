@@ -197,7 +197,8 @@ pub fn dispatch_core(state: &AppState, cmd: &str, args: &Value) -> Result<Value,
         let auto_backup_keep: i64 = arg(args, "auto_backup_keep")?;
         let auto_backup_hours: i64 = arg(args, "auto_backup_hours")?;
         let update_check_on_startup: bool = arg(args, "update_check_on_startup")?;
-            let out = crate::commands::set_app_settings_inner(state, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)?;
+        let update_beta_channel: bool = arg(args, "update_beta_channel")?;
+            let out = crate::commands::set_app_settings_inner(state, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup, update_beta_channel)?;
             to_value(out)
         }
         "create_recovery_code" => {
@@ -215,6 +216,10 @@ pub fn dispatch_core(state: &AppState, cmd: &str, args: &Value) -> Result<Value,
         "check_updates" => {
         let online: bool = arg(args, "online")?;
             let out = crate::commands::check_updates_inner(state, online)?;
+            to_value(out)
+        }
+        "rollback_update" => {
+            let out = crate::commands::rollback_update_inner(state)?;
             to_value(out)
         }
         "open_update_page" => {

@@ -275,6 +275,7 @@ export interface AppSettings {
   auto_backup_keep: number;
   auto_backup_hours: number;
   update_check_on_startup: boolean;
+  update_beta_channel: boolean;
 }
 
 /// State of the local network (LAN) sharing server.
@@ -294,6 +295,7 @@ export interface UpdateInfo {
   asset_name: string;
   asset_size: number;
   message: string;
+  rollback_available: boolean;
 }
 
 export interface UpdateInstallResult {
@@ -1415,19 +1417,22 @@ export const api = {
     idle_minutes: number,
     auto_backup_keep: number,
     auto_backup_hours: number,
-    update_check_on_startup: boolean
+    update_check_on_startup: boolean,
+    update_beta_channel: boolean
   ) =>
     call<AppSettings>("set_app_settings", {
       idle_minutes,
       auto_backup_keep,
       auto_backup_hours,
       update_check_on_startup,
+      update_beta_channel,
     }),
   scheduledBackup: () => call<string | null>("scheduled_backup"),
   lanInfo: () => call<LanInfo>("lan_info"),
   setLanShare: (enabled: boolean) => call<LanInfo>("set_lan_share", { enabled }),
   checkUpdates: (online: boolean) => call<UpdateInfo>("check_updates", { online }),
   installUpdate: () => call<UpdateInstallResult>("install_update"),
+  rollbackUpdate: () => call<UpdateInstallResult>("rollback_update"),
   restartApp: () => call<void>("restart_app"),
   openUpdatePage: () => call<void>("open_update_page"),
 

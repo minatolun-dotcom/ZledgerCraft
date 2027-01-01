@@ -514,6 +514,24 @@ pre {
   animation: banner-in 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+.banner-action {
+  flex: none;
+  padding: 3px 10px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--cream);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.banner-action:hover {
+  background: var(--paper);
+}
+
 .banner-x {
   font-size: 16px;
   line-height: 1;

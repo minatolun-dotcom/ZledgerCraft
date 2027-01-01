@@ -135,11 +135,18 @@ jobs:
       - name: List build files
         run: ls -lR dist
 
+      - name: Write SHA256SUMS
+        run: |
+          cd dist
+          sha256sum *.AppImage *.exe > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.AppImage
             dist/*.exe
+            dist/SHA256SUMS
           generate_release_notes: true
           fail_on_unmatched_files: true

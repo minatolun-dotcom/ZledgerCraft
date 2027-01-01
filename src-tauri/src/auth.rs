@@ -703,12 +703,20 @@ pub fn update_check_on_startup(conn: &Connection) -> Result<bool, String> {
         .unwrap_or(true))
 }
 
+/// True when the app also offers pre-release builds from GitHub. Off by default.
+pub fn update_beta_channel(conn: &Connection) -> Result<bool, String> {
+    Ok(get_setting(conn, "update_beta_channel")?
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false))
+}
+
 pub fn app_settings(conn: &Connection) -> Result<AppSettings, String> {
     Ok(AppSettings {
         idle_minutes: idle_minutes(conn)?,
         auto_backup_keep: auto_backup_keep(conn)?,
         auto_backup_hours: auto_backup_hours(conn)?,
         update_check_on_startup: update_check_on_startup(conn)?,
+        update_beta_channel: update_beta_channel(conn)?,
     })
 }
 
@@ -718,6 +726,7 @@ pub fn set_app_settings(
     keep: i64,
     hours: i64,
     check_on_start: bool,
+    beta: bool,
 ) -> Result<AppSettings, String> {
     let actor = current_user();
     if !(MIN_IDLE_MINUTES..=MAX_IDLE_MINUTES).contains(&idle) {
@@ -746,6 +755,7 @@ pub fn set_app_settings(
         "update_check_on_startup",
         if check_on_start { "1" } else { "0" },
     )?;
+    set_setting(conn, "update_beta_channel", if beta { "1" } else { "0" })?;
     log_event(
         conn,
         &actor,
@@ -753,11 +763,12 @@ pub fn set_app_settings(
         "setting",
         None,
         &format!(
-            "Idle lock {} min, keep {} auto backups, scheduled backup every {} h, check updates on startup {}",
+            "Idle lock {} min, keep {} auto backups, scheduled backup every {} h, check updates on startup {}, beta updates {}",
             idle,
             keep,
             hours,
-            if check_on_start { "on" } else { "off" }
+            if check_on_start { "on" } else { "off" },
+            if beta { "on" } else { "off" }
         ),
     )?;
     Ok(AppSettings {
@@ -765,6 +776,7 @@ pub fn set_app_settings(
         auto_backup_keep: keep,
         auto_backup_hours: hours,
         update_check_on_startup: check_on_start,
+        update_beta_channel: beta,
     })
 }
 

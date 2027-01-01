@@ -278,15 +278,15 @@ pub fn get_app_settings_inner(state: &AppState) -> Result<AppSettings, String> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn set_app_settings( state: State<AppState>, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool, ) -> Result<AppSettings, String> {
-    set_app_settings_inner(state.inner(), idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)
+pub fn set_app_settings( state: State<AppState>, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool, update_beta_channel: bool, ) -> Result<AppSettings, String> {
+    set_app_settings_inner(state.inner(), idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup, update_beta_channel)
 }
 
 /// Inner body of `set_app_settings`, shared by the Tauri command and the LAN API.
-pub fn set_app_settings_inner(state: &AppState, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool) -> Result<AppSettings, String> {
+pub fn set_app_settings_inner(state: &AppState, idle_minutes: i64, auto_backup_keep: i64, auto_backup_hours: i64, update_check_on_startup: bool, update_beta_channel: bool) -> Result<AppSettings, String> {
     require_session(&state, auth::PERM_SETTINGS)?;
     let conn = lock(&state)?;
-    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup)
+    auth::set_app_settings(&conn, idle_minutes, auto_backup_keep, auto_backup_hours, update_check_on_startup, update_beta_channel)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -318,10 +318,14 @@ pub fn recover_password_inner(state: &AppState, name: String, code: String, new_
 #[tauri::command(rename_all = "snake_case")]
 pub async fn check_updates(state: State<'_, AppState>, online: bool) -> Result<UpdateInfo, String> {
     require_session(&state, auth::PERM_READ)?;
+    let beta = {
+        let conn = lock(&state)?;
+        auth::update_beta_channel(&conn)?
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let current = env!("CARGO_PKG_VERSION");
         if online {
-            crate::updater::check_remote(current)
+            crate::updater::check_remote(current, beta)
         } else {
             Ok(crate::updater::idle_info(current))
         }
@@ -335,7 +339,11 @@ pub fn check_updates_inner(state: &AppState, online: bool) -> Result<UpdateInfo,
     require_session(&state, auth::PERM_READ)?;
     let current = env!("CARGO_PKG_VERSION");
     if online {
-        crate::updater::check_remote(current)
+        let beta = {
+            let conn = lock(&state)?;
+            auth::update_beta_channel(&conn)?
+        };
+        crate::updater::check_remote(current, beta)
     } else {
         Ok(crate::updater::idle_info(current))
     }
@@ -372,6 +380,23 @@ pub fn install_update_inner(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn rollback_update(state: State<AppState>) -> Result<UpdateInstallResult, String> {
+    rollback_update_inner(state.inner())
+}
+
+/// Inner body of `rollback_update`, shared by the Tauri command and the LAN API.
+pub fn rollback_update_inner(state: &AppState) -> Result<UpdateInstallResult, String> {
+    if current_token() != LOCAL_TOKEN {
+        return Err(
+            "Roll back the update on the computer that runs the app. Open ZledgerCraft there and try again."
+                .into(),
+        );
+    }
+    let actor = require_session(&state, auth::PERM_SETTINGS)?;
+    crate::updater::rollback(state, &actor.name)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn open_update_page(state: State<AppState>) -> Result<(), String> {
     open_update_page_inner(state.inner())
 }
@@ -379,7 +404,11 @@ pub fn open_update_page(state: State<AppState>) -> Result<(), String> {
 /// Inner body of `open_update_page`, shared by the Tauri command and the LAN API.
 pub fn open_update_page_inner(state: &AppState) -> Result<(), String> {
     require_session(&state, auth::PERM_READ)?;
-    let url = crate::updater::latest_release_page(env!("CARGO_PKG_VERSION"))?;
+    let beta = {
+        let conn = lock(&state)?;
+        auth::update_beta_channel(&conn)?
+    };
+    let url = crate::updater::latest_release_page(env!("CARGO_PKG_VERSION"), beta)?;
     #[cfg(target_os = "linux")]
     let spawned = std::process::Command::new("xdg-open").arg(&url).spawn();
     #[cfg(target_os = "macos")]

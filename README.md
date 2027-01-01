@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.22.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.23.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -40,14 +40,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.22.0_amd64.AppImage
-./ZledgerCraft_2.22.0_amd64.AppImage
+chmod +x ZledgerCraft_2.23.0_amd64.AppImage
+./ZledgerCraft_2.23.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.22.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.23.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -405,7 +405,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.22.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.23.0: OFX/QIF statement import, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -460,11 +460,14 @@ app, email or remote password reset, and signing keys.
   change them.
 - Update checks read GitHub Releases only (`minatolun-dotcom/ZledgerCraft`).
   With **Check for updates at start** on, the check runs once after sign-in.
-  There is no timed background check, no silent install, no beta channel and
-  no rollback. The Windows installer step was not tested on this machine. A
-  LAN browser client cannot install the update. For local tests,
-  `ZC_UPDATE_API_URL` can point the check to a loopback address; all other
-  update addresses must be `https://`.
+  With **Include beta (pre-release) updates** on, pre-releases are offered
+  too. There is no timed background check, no silent install and no delta
+  download. Roll back puts the previous Linux AppImage back in place; on
+  Windows, download an older installer from the release page. The Windows
+  installer step was not tested on this machine. A LAN browser client cannot
+  install or roll back the update. For local tests, `ZC_UPDATE_API_URL` can
+  point the check to a loopback address; all other update addresses must be
+  `https://`.
 - LAN sharing is for one local network only. It uses plain HTTP (no
   encryption), one host computer that must stay on, and a fixed port (48120).
   There is no list of signed-in clients, no remote sign-out, no internet
@@ -496,9 +499,10 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ./scripts/independent_check.sh
 ```
 
-Release: push a tag `v*` (for example `v2.22.0`). The GitHub workflow builds
-both bundles and a `release` job creates the GitHub Release with the AppImage
-and the Windows installer. The update check in the app reads that release.
+Release: push a tag `v*` (for example `v2.23.0`). The GitHub workflow builds
+both bundles and a `release` job creates the GitHub Release with the AppImage,
+the Windows installer and a `SHA256SUMS` file. The update check in the app
+reads that release.
 
 Local update test: start a test server on `127.0.0.1` that answers
 `/releases/latest` with a GitHub-style release JSON, then start the app with
@@ -636,6 +640,20 @@ days 0).
   browser.
 - LAN browser clients can run the check, but the install works only in the
   host desktop window.
+
+## Update extras (2.23.0)
+
+- **One-click update notice.** The top notice has a **Download and Install**
+  button. It asks for confirm, downloads the file, checks the SHA-256 value
+  and then shows **Restart Now** in the notice.
+- **Beta channel.** App Settings has a new tick box **Include beta
+  (pre-release) updates**, off by default. When on, Check for Updates reads
+  the GitHub release list and offers pre-release builds too.
+- **Roll back.** The old Linux AppImage is kept as a hidden `.old` file.
+  **Roll Back to Previous Version** in Check for Updates puts it back and
+  asks for a restart.
+- **SHA256SUMS file.** Each GitHub Release now includes `SHA256SUMS` with
+  the checksums of the AppImage and the Windows installer.
 
 ## Update improvements (2.22.0)
 

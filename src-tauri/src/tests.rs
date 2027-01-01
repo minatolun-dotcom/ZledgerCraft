@@ -6594,28 +6594,38 @@ fn app_settings_limits_and_idle_check() {
 
     assert_eq!(defaults.auto_backup_hours, 0);
     assert!(defaults.update_check_on_startup);
-    let err = auth::set_app_settings(&conn, 4, 5, 0, true).unwrap_err();
+    assert!(!defaults.update_beta_channel);
+    let err = auth::set_app_settings(&conn, 4, 5, 0, true, false).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 121, 5, 0, true).unwrap_err();
+    let err = auth::set_app_settings(&conn, 121, 5, 0, true, false).unwrap_err();
     assert!(err.contains("between 5 and 120"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 0, 0, true).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 0, 0, true, false).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 21, 0, true).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 21, 0, true, false).unwrap_err();
     assert!(err.contains("between 1 and 20"), "{}", err);
-    let err = auth::set_app_settings(&conn, 15, 5, 25, true).unwrap_err();
+    let err = auth::set_app_settings(&conn, 15, 5, 25, true, false).unwrap_err();
     assert!(err.contains("between 0 and 24"), "{}", err);
 
     auth::set_current_user("Asha");
-    let saved = auth::set_app_settings(&conn, 30, 8, 4, false).unwrap();
+    let saved = auth::set_app_settings(&conn, 30, 8, 4, false, true).unwrap();
     assert_eq!(saved.idle_minutes, 30);
     assert_eq!(saved.auto_backup_keep, 8);
     assert_eq!(saved.auto_backup_hours, 4);
     assert!(!saved.update_check_on_startup);
+    assert!(saved.update_beta_channel);
     let again = auth::app_settings(&conn).unwrap();
     assert_eq!(again.idle_minutes, 30);
     assert_eq!(again.auto_backup_keep, 8);
     assert_eq!(again.auto_backup_hours, 4);
     assert!(!again.update_check_on_startup);
+    assert!(again.update_beta_channel);
+    auth::set_setting(&conn, "update_beta_channel", "true").unwrap();
+    assert!(!auth::update_beta_channel(&conn).unwrap());
+    auth::set_setting(&conn, "update_beta_channel", "1").unwrap();
+    assert!(auth::update_beta_channel(&conn).unwrap());
+    auth::set_setting(&conn, "update_beta_channel", "0").unwrap();
+    assert!(!auth::update_beta_channel(&conn).unwrap());
+    auth::set_setting(&conn, "update_beta_channel", "1").unwrap();
     // A stored garbage value does not turn the startup check off.
     auth::set_setting(&conn, "update_check_on_startup", "yes").unwrap();
     assert!(auth::update_check_on_startup(&conn).unwrap());
@@ -6633,6 +6643,7 @@ fn app_settings_limits_and_idle_check() {
     assert_eq!(audit.0, "Asha");
     assert!(audit.1.contains("Idle lock 30 min"), "{}", audit.1);
     assert!(audit.1.contains("check updates on startup off"), "{}", audit.1);
+    assert!(audit.1.contains("beta updates on"), "{}", audit.1);
 
     // Idle check follows the chosen minutes.
     use std::time::{Duration, Instant};
@@ -7757,6 +7768,20 @@ fn github_release_update_check_compares_versions_and_picks_assets() {
     assert_eq!(digest_sha256("sha256:xyz"), None);
     assert!(parse_release("not json").is_err());
     assert!(parse_release("{}").is_err());
+    // Pre-release versions and the beta channel release list.
+    assert!(is_newer("2.23.0", "2.23.0-beta.1"));
+    assert!(is_newer("2.23.0-beta.2", "2.23.0-beta.1"));
+    assert!(is_newer("2.23.0-beta.1", "2.22.0"));
+    assert!(!is_newer("2.23.0-beta.1", "2.23.0"));
+    assert!(!is_newer("2.23.0-beta.1", "2.23.0-beta.2"));
+    let list = r#"[{"tag_name":"v2.23.0-beta.1","prerelease":true},
+                   {"tag_name":"v2.22.0","prerelease":false}]"#;
+    assert_eq!(parse_release_list(list).unwrap().tag_name, "v2.23.0-beta.1");
+    let list2 = r#"[{"draft":true,"tag_name":"v9.0.0"},{"name":"no tag"},{"tag_name":"v2.22.0"}]"#;
+    assert_eq!(parse_release_list(list2).unwrap().tag_name, "v2.22.0");
+    assert!(parse_release_list("[]").is_err());
+    assert!(parse_release_list("{}").is_err());
+    assert!(parse_release_any(r#"{"tag_name":"v2.22.0"}"#).is_ok());
     let idle = idle_info("2.21.0");
     assert_eq!(idle.current_version, "2.21.0");
     assert!(!idle.update_available);
@@ -7830,10 +7855,21 @@ fn update_download_checks_sha256_and_replaces_appimage() {
         let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o755);
     }
-    // A wrong checksum leaves the old file alone.
+    // The old file is kept for roll back.
+    let backup = backup_path(&target);
+    assert_eq!(std::fs::read(&backup).unwrap(), b"old appimage bytes");
+    // A wrong checksum leaves the new file and the saved old copy alone.
     let other = dir.join("other.AppImage");
     std::fs::write(&other, b"second new file").unwrap();
     assert!(replace_file(&other, &target, &"0".repeat(64)).is_err());
     assert_eq!(std::fs::read(&target).unwrap(), body);
+    assert_eq!(std::fs::read(&backup).unwrap(), b"old appimage bytes");
+    // Roll back puts the old file back and removes the saved copy.
+    rollback_file(&target).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"old appimage bytes");
+    assert!(!backup.exists());
+    assert!(rollback_file(&target)
+        .unwrap_err()
+        .contains("no previous version"));
     let _ = std::fs::remove_dir_all(&dir);
 }

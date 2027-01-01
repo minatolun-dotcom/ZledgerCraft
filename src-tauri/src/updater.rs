@@ -12,12 +12,14 @@
 use crate::commands::AppState;
 use crate::models::{UpdateInfo, UpdateInstallResult};
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 pub const API_URL: &str = "https://api.github.com/repos/minatolun-dotcom/ZledgerCraft/releases/latest";
+pub const API_LIST_URL: &str = "https://api.github.com/repos/minatolun-dotcom/ZledgerCraft/releases?per_page=20";
 pub const RELEASES_PAGE: &str = "https://github.com/minatolun-dotcom/ZledgerCraft/releases";
 
 /// True for an update address the app may use. Public updates use HTTPS.
@@ -31,11 +33,13 @@ pub fn allowed_update_url(url: &str) -> bool {
         || u.starts_with("http://localhost/")
 }
 
-/// Address of the latest-release API. `ZC_UPDATE_API_URL` can point to a
-/// loopback test server. Other values are ignored.
-fn api_url() -> String {
+/// Address of the release API. `beta` reads the release list, which includes
+/// pre-releases. `ZC_UPDATE_API_URL` can point to a loopback test server.
+/// Other values are ignored.
+fn api_url(beta: bool) -> String {
     match std::env::var("ZC_UPDATE_API_URL") {
         Ok(v) if allowed_update_url(&v) => v,
+        _ if beta => API_LIST_URL.to_string(),
         _ => API_URL.to_string(),
     }
 }
@@ -82,8 +86,9 @@ pub fn version_of(tag: &str) -> String {
     t.to_string()
 }
 
-fn version_parts(version: &str) -> Option<Vec<u64>> {
-    let core = version.split(['-', '+']).next().unwrap_or("");
+fn version_parts(version: &str) -> Option<(Vec<u64>, Vec<String>)> {
+    let mut split = version.splitn(2, ['-', '+']);
+    let core = split.next().unwrap_or("");
     if core.is_empty() {
         return None;
     }
@@ -97,13 +102,46 @@ fn version_parts(version: &str) -> Option<Vec<u64>> {
     while out.len() < 3 {
         out.push(0);
     }
-    Some(out)
+    let pre = split
+        .next()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.split(['+', '.']).map(|p| p.to_string()).collect())
+        .unwrap_or_default();
+    Some((out, pre))
+}
+
+fn compare_pre(a: &[String], b: &[String]) -> Ordering {
+    // A version without a suffix is newer than one with a suffix.
+    if a.is_empty() && b.is_empty() {
+        return Ordering::Equal;
+    }
+    if a.is_empty() {
+        return Ordering::Greater;
+    }
+    if b.is_empty() {
+        return Ordering::Less;
+    }
+    for (x, y) in a.iter().zip(b.iter()) {
+        let ord = match (x.parse::<u64>(), y.parse::<u64>()) {
+            (Ok(nx), Ok(ny)) => nx.cmp(&ny),
+            _ => x.cmp(y),
+        };
+        if ord != Ordering::Equal {
+            return ord;
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 /// True when `latest` is a valid version and is newer than `current`.
+/// A plain version is newer than a pre-release of the same version.
 pub fn is_newer(latest: &str, current: &str) -> bool {
     match (version_parts(latest), version_parts(current)) {
-        (Some(a), Some(b)) => a > b,
+        (Some((core_a, pre_a)), Some((core_b, pre_b))) => match core_a.cmp(&core_b) {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => compare_pre(&pre_a, &pre_b) == Ordering::Greater,
+        },
         _ => false,
     }
 }
@@ -156,6 +194,37 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     Ok(release)
 }
 
+/// Read the first release with a version tag from a release list (beta channel).
+pub fn parse_release_list(json: &str) -> Result<Release, String> {
+    let value: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| "GitHub sent an answer the app could not read.".to_string())?;
+    let list = value
+        .as_array()
+        .ok_or_else(|| "GitHub sent an answer the app could not read.".to_string())?;
+    for item in list {
+        if item.get("draft").and_then(|d| d.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        if let Some(tag) = item.get("tag_name").and_then(|t| t.as_str()) {
+            if !tag.trim().is_empty() {
+                if let Ok(release) = serde_json::from_value::<Release>(item.clone()) {
+                    return Ok(release);
+                }
+            }
+        }
+    }
+    Err("GitHub has no published ZledgerCraft release yet.".into())
+}
+
+/// Read a single release object or a release list.
+pub fn parse_release_any(json: &str) -> Result<Release, String> {
+    if json.trim_start().starts_with('[') {
+        parse_release_list(json)
+    } else {
+        parse_release(json)
+    }
+}
+
 /// Build the update status shown in the app from one GitHub release.
 pub fn build_info(release: &Release, current: &str, platform: &str) -> UpdateInfo {
     let latest = version_of(&release.tag_name);
@@ -198,6 +267,7 @@ pub fn build_info(release: &Release, current: &str, platform: &str) -> UpdateInf
         asset_name,
         asset_size,
         message,
+        rollback_available: previous_available(),
     }
 }
 
@@ -226,12 +296,12 @@ fn fetch_release_from(api_url: &str, user_agent: &str) -> Result<Release, String
     let text = resp
         .text()
         .map_err(|_| "Could not read the answer from GitHub.".to_string())?;
-    parse_release(&text)
+    parse_release_any(&text)
 }
 
-/// Read the latest GitHub release.
-pub fn fetch_release(current: &str) -> Result<Release, String> {
-    let url = api_url();
+/// Read the latest GitHub release. `beta` also offers pre-releases.
+pub fn fetch_release(current: &str, beta: bool) -> Result<Release, String> {
+    let url = api_url(beta);
     if !allowed_update_url(&url) {
         return Err("The update address must start with https://".into());
     }
@@ -249,18 +319,19 @@ pub fn idle_info(current: &str) -> UpdateInfo {
         asset_name: String::new(),
         asset_size: 0,
         message: "Click Check for Updates to look at GitHub Releases.".to_string(),
+        rollback_available: previous_available(),
     }
 }
 
 /// Check GitHub Releases and return the status for the update panel.
-pub fn check_remote(current: &str) -> Result<UpdateInfo, String> {
-    let release = fetch_release(current)?;
+pub fn check_remote(current: &str, beta: bool) -> Result<UpdateInfo, String> {
+    let release = fetch_release(current, beta)?;
     Ok(build_info(&release, current, platform()))
 }
 
 /// The web address of the latest release page on GitHub.
-pub fn latest_release_page(current: &str) -> Result<String, String> {
-    let release = fetch_release(current)?;
+pub fn latest_release_page(current: &str, beta: bool) -> Result<String, String> {
+    let release = fetch_release(current, beta)?;
     let url = release.html_url;
     if url.starts_with("https://github.com/minatolun-dotcom/ZledgerCraft/") {
         Ok(url)
@@ -374,7 +445,40 @@ fn set_executable(path: &Path) {
     let _ = path;
 }
 
-/// Put the new AppImage in place of the current AppImage file.
+/// The running AppImage file, when the app runs from an AppImage.
+fn current_appimage() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var("APPIMAGE")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Hidden file that holds the AppImage from before the last update.
+pub fn backup_path(target: &Path) -> PathBuf {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let stem = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("ZledgerCraft.AppImage");
+    parent.join(format!(".{}.old", stem))
+}
+
+/// True when the app can put the previous AppImage back in place.
+pub fn previous_available() -> bool {
+    current_appimage()
+        .map(|p| backup_path(&p).is_file())
+        .unwrap_or(false)
+}
+
+/// Put the new AppImage in place of the current AppImage file. The old file
+/// is kept as `.<name>.old` so the user can roll back.
 #[cfg(target_os = "linux")]
 pub fn replace_file(new_file: &Path, target: &Path, expected_sha256: &str) -> Result<(), String> {
     let parent = target
@@ -399,17 +503,89 @@ pub fn replace_file(new_file: &Path, target: &Path, expected_sha256: &str) -> Re
         let _ = std::fs::remove_file(&tmp);
         return Err("the copied file failed the checksum check".into());
     }
+    let backup = backup_path(target);
+    let _ = std::fs::remove_file(&backup);
+    if target.exists() {
+        if let Err(e) = std::fs::rename(target, &backup) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("could not keep the old app file: {}", e));
+        }
+    }
     if let Err(e) = std::fs::rename(&tmp, target) {
+        let _ = std::fs::rename(&backup, target);
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("{}", e));
     }
     Ok(())
 }
 
+/// Put the saved AppImage back in place of the current one.
+#[cfg(target_os = "linux")]
+pub fn rollback_file(target: &Path) -> Result<(), String> {
+    let backup = backup_path(target);
+    if !backup.is_file() {
+        return Err("There is no previous version to roll back to.".into());
+    }
+    let parent = target
+        .parent()
+        .ok_or_else(|| "The app file path is not valid.".to_string())?;
+    let stem = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("ZledgerCraft.AppImage");
+    let held = parent.join(format!(".{}.rolled", stem));
+    let _ = std::fs::remove_file(&held);
+    if target.exists() {
+        std::fs::rename(target, &held).map_err(|e| format!("Could not move the current app file: {}", e))?;
+    }
+    if let Err(e) = std::fs::rename(&backup, target) {
+        let _ = std::fs::rename(&held, target);
+        return Err(format!("Could not put the previous version back: {}", e));
+    }
+    set_executable(target);
+    let _ = std::fs::remove_file(&held);
+    Ok(())
+}
+
+/// Put the previous AppImage back in place after an update.
+pub fn rollback(state: &AppState, actor: &str) -> Result<UpdateInstallResult, String> {
+    #[allow(unused_variables)]
+    let target = current_appimage();
+    #[cfg(target_os = "linux")]
+    {
+        let target = target.ok_or_else(|| {
+            "Roll back works only for the Linux AppImage. Open the release page to download an older version."
+                .to_string()
+        })?;
+        rollback_file(&target)?;
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        let detail = "Previous ZledgerCraft version put back";
+        let _ = crate::auth::log_app_event(&conn, actor, "rollback_update", "app", detail);
+        Ok(UpdateInstallResult {
+            version: String::new(),
+            installed: true,
+            needs_restart: true,
+            path: target.display().to_string(),
+            sha256: String::new(),
+            message: "The previous version was put back. Restart the app to use it.".into(),
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (target, state, actor);
+        Err("Roll back is only for the Linux AppImage. Open the release page to download an older version."
+            .to_string())
+    }
+}
+
 /// Download and install the newest GitHub release. Caller sets the audit user.
 pub fn install(app: &AppHandle, state: &AppState, actor: &str) -> Result<UpdateInstallResult, String> {
     let current = env!("CARGO_PKG_VERSION");
-    let release = fetch_release(current)?;
+    let beta = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        crate::auth::update_beta_channel(&conn)?
+    };
+    let release = fetch_release(current, beta)?;
     let latest = version_of(&release.tag_name);
     if !is_newer(&latest, current) {
         return Err(format!("You already have the newest version ({}).", current));

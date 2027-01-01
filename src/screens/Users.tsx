@@ -59,6 +59,7 @@ export default function Users({
     auto_backup_keep: 5,
     auto_backup_hours: 0,
     update_check_on_startup: true,
+    update_beta_channel: false,
   });
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
@@ -84,7 +85,8 @@ export default function Users({
         Number(settings.idle_minutes),
         Number(settings.auto_backup_keep),
         Number(settings.auto_backup_hours),
-        !!settings.update_check_on_startup
+        !!settings.update_check_on_startup,
+        !!settings.update_beta_channel
       );
       setSettings(s);
       onSettingsSaved(s);
@@ -294,6 +296,30 @@ export default function Users({
     setUpdBusy(true);
     try {
       const result = await api.installUpdate();
+      setInstallResult(result);
+      setUpdMsg(result.message);
+      notify(result.message);
+    } catch (e) {
+      setUpdErr(errMsg(e));
+    } finally {
+      setUpdBusy(false);
+    }
+  }
+
+  async function rollbackNow() {
+    if (updBusy) return;
+    if (
+      !await confirmDialog(
+        "Put the previous ZledgerCraft version back? The app will restart to use it."
+      )
+    ) {
+      return;
+    }
+    setUpdMsg("");
+    setUpdErr("");
+    setUpdBusy(true);
+    try {
+      const result = await api.rollbackUpdate();
       setInstallResult(result);
       setUpdMsg(result.message);
       notify(result.message);
@@ -535,6 +561,20 @@ export default function Users({
               at the top of the screen. No personal data is sent.
             </span>
           </div>
+          <div className="field">
+            <label>Include beta (pre-release) updates</label>
+            <input
+              type="checkbox"
+              checked={!!settings.update_beta_channel}
+              onChange={(e) =>
+                setSettings({ ...settings, update_beta_channel: e.target.checked })
+              }
+            />
+            <span className="plain">
+              Offer pre-release builds from GitHub Releases too. Turn this on only if you want to
+              test new builds early.
+            </span>
+          </div>
           {settingsErr && <div className="formerror">{settingsErr}</div>}
           {settingsMsg && (
             <div className="state-msg" style={{ marginTop: 0 }}>
@@ -686,6 +726,11 @@ export default function Users({
             >
               Open Release Page
             </button>
+            {info?.rollback_available && (
+              <button onClick={() => void rollbackNow()} disabled={updBusy}>
+                Roll Back to Previous Version
+              </button>
+            )}
             {installResult?.needs_restart && (
               <button className="primary" onClick={() => void restartNow()}>
                 Restart Now

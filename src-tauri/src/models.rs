@@ -455,6 +455,7 @@ pub struct AppSettings {
     pub auto_backup_keep: i64,
     pub auto_backup_hours: i64,
     pub update_check_on_startup: bool,
+    pub update_beta_channel: bool,
 }
 
 /// State of the local network (LAN) sharing server.
@@ -476,6 +477,7 @@ pub struct UpdateInfo {
     pub asset_name: String,
     pub asset_size: u64,
     pub message: String,
+    pub rollback_available: bool,
 }
 
 /// Result of downloading and installing a GitHub release update.

@@ -8,7 +8,7 @@ import {
   type VoucherType,
 } from "./api";
 import { BrandHeader, Loading, type NavSection } from "./components";
-import { ConfirmHost } from "./confirm";
+import { ConfirmHost, confirmDialog } from "./confirm";
 import Auth from "./screens/Auth";
 import CompanySelect from "./screens/CompanySelect";
 import Gateway from "./screens/Gateway";
@@ -20,7 +20,41 @@ import Users from "./screens/Users";
 
 type View = "companies" | "users" | NavSection;
 
+type BannerAction = { label: string; run: () => void | Promise<void> };
+type BannerState = {
+  kind: "info" | "error";
+  text: string;
+  sticky?: boolean;
+  actions?: BannerAction[];
+};
+
 const DEFAULT_IDLE_MINUTES = 15;
+
+function BannerView({ banner, onClose }: { banner: BannerState; onClose: () => void }) {
+  return (
+    <div
+      className={"banner " + banner.kind}
+      role={banner.kind === "error" ? "alert" : "status"}
+      aria-live="polite"
+      onClick={onClose}
+    >
+      <span>{banner.text}</span>
+      {banner.actions?.map((a) => (
+        <button
+          key={a.label}
+          className="banner-action"
+          onClick={(e) => {
+            e.stopPropagation();
+            void a.run();
+          }}
+        >
+          {a.label}
+        </button>
+      ))}
+      <span className="banner-x" aria-hidden="true">×</span>
+    </div>
+  );
+}
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -32,11 +66,7 @@ export default function App() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [company, setCompany] = useState<Company | null>(null);
   const [view, setView] = useState<View>("companies");
-  const [banner, setBanner] = useState<{
-    kind: "info" | "error";
-    text: string;
-    sticky?: boolean;
-  } | null>(null);
+  const [banner, setBanner] = useState<BannerState | null>(null);
   const [vtype, setVtype] = useState<VoucherType | null>(null);
   const [vkey, setVkey] = useState(0);
 
@@ -121,10 +151,14 @@ export default function App() {
       try {
         const info = await api.checkUpdates(true);
         if (!cancelled && info.update_available) {
+          const version = info.latest_version;
           setBanner({
             kind: "info",
             sticky: true,
-            text: `Update available: ZledgerCraft ${info.latest_version}. Open Users & Settings (U) to download and install it.`,
+            text: `Update available: ZledgerCraft ${version}.`,
+            actions: [
+              { label: "Download and Install", run: () => void installFromNotice(version) },
+            ],
           });
         }
       } catch {
@@ -160,6 +194,36 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
+
+  async function installFromNotice(version: string) {
+    const ok = await confirmDialog(
+      `Download and install ZledgerCraft ${version} from GitHub Releases? The file is checked with its SHA-256 checksum.`
+    );
+    if (!ok) return;
+    setBanner({ kind: "info", sticky: true, text: `Downloading ZledgerCraft ${version}...` });
+    try {
+      const res = await api.installUpdate();
+      if (res.needs_restart) {
+        setBanner({
+          kind: "info",
+          sticky: true,
+          text: res.message,
+          actions: [
+            {
+              label: "Restart Now",
+              run: () => {
+                void api.restartApp().catch((e) => fail(errMsg(e)));
+              },
+            },
+          ],
+        });
+      } else {
+        setBanner({ kind: "info", text: res.message });
+      }
+    } catch (e) {
+      fail(errMsg(e));
+    }
+  }
 
   async function onAuthed(user: SessionUser) {
     // Load the company list first so Company Select opens in list mode.
@@ -225,17 +289,7 @@ export default function App() {
     return (
       <div className="app">
         <BrandHeader company={null} />
-        {banner && (
-          <div
-            className={"banner " + banner.kind}
-            role={banner.kind === "error" ? "alert" : "status"}
-            aria-live="polite"
-            onClick={() => setBanner(null)}
-          >
-            <span>{banner.text}</span>
-            <span className="banner-x" aria-hidden="true">×</span>
-          </div>
-        )}
+        {banner && <BannerView banner={banner} onClose={() => setBanner(null)} />}
         <Auth
           mode={needsSetup ? "setup" : "login"}
           notice={authNotice}
@@ -258,17 +312,7 @@ export default function App() {
         user={session}
         onLock={() => void lock()}
       />
-      {banner && (
-        <div
-          className={"banner " + banner.kind}
-          role={banner.kind === "error" ? "alert" : "status"}
-          aria-live="polite"
-          onClick={() => setBanner(null)}
-        >
-          <span>{banner.text}</span>
-          <span className="banner-x" aria-hidden="true">×</span>
-        </div>
-      )}
+      {banner && <BannerView banner={banner} onClose={() => setBanner(null)} />}
       {view === "companies" && (
         <CompanySelect
           companies={companies}

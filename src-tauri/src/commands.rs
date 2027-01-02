@@ -1538,6 +1538,34 @@ pub fn restore_encrypted_backup_inner(app: AppHandle, state: &AppState, name: St
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn merge_backup(app: AppHandle, state: State<AppState>, name: String) -> Result<MergeResult, String> {
+    merge_backup_inner(app, state.inner(), name)
+}
+
+/// Inner body of `merge_backup`, shared by the Tauri command and the LAN API.
+/// Adds companies from a backup file that are not in the live books yet.
+pub fn merge_backup_inner(app: AppHandle, state: &AppState, name: String) -> Result<MergeResult, String> {
+    let _user = require_session(&state, auth::PERM_RESTORE)?;
+    let name = name.trim();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || !name.ends_with(".db")
+    {
+        return Err("Choose a .db backup file to merge.".into());
+    }
+    let dir = backups_dir(&app)?;
+    let path = dir.join(name);
+    if !path.is_file() {
+        return Err("Backup file not found.".into());
+    }
+    let mut conn = lock(&state)?;
+    crate::merge::merge_backup(&mut conn, &path, name, &dir)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn verify_database(state: State<AppState>) -> Result<DbHealth, String> {
     verify_database_inner(state.inner())
 }

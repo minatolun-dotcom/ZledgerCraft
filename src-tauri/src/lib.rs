@@ -6,6 +6,7 @@ mod lan;
 #[rustfmt::skip]
 mod lan_dispatch;
 mod login_limit;
+mod merge;
 mod models;
 mod payroll;
 mod pdf;
@@ -189,6 +190,7 @@ pub fn run() {
             commands::set_lan_share,
             commands::list_lan_clients,
             commands::sign_out_client,
+            commands::merge_backup,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ZledgerCraft");

@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+/// Result of merging companies from another backup file.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeResult {
+    pub merged: Vec<String>,
+    pub skipped: Vec<String>,
+    pub safety: String,
+}
+
 /// One signed-in screen or LAN browser client.
 #[derive(Debug, Clone, Serialize)]
 pub struct LanClient {
@@ -246,6 +254,9 @@ pub struct ItemInput {
 pub struct ChargeInput {
     pub ledger_id: i64,
     pub amount: i64,
+    /// GST percent on this charge. 0 or missing means no GST.
+    #[serde(default)]
+    pub gst_rate: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -342,6 +353,10 @@ pub struct VoucherChargeView {
     pub ledger_id: i64,
     pub ledger_name: String,
     pub amount: i64,
+    pub gst_rate: f64,
+    pub cgst_amount: i64,
+    pub sgst_amount: i64,
+    pub igst_amount: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1447,6 +1462,9 @@ pub struct PayHead {
     pub percent: f64,
     pub percent_of: String,
     pub ledger_id: Option<i64>,
+    /// True for employer contributions (PF/ESI): expense and liability, not
+    /// deducted from the employee's pay.
+    pub employer_paid: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1463,6 +1481,8 @@ pub struct PayHeadInput {
     pub percent: f64,
     #[serde(default)]
     pub percent_of: Option<String>,
+    #[serde(default)]
+    pub employer_paid: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1605,6 +1625,8 @@ pub struct Payslip {
     pub days_in_month: i64,
     pub earnings: Vec<PayslipItem>,
     pub deductions: Vec<PayslipItem>,
+    /// Employer PF/ESI contributions for this month. Not part of net pay.
+    pub employer: Vec<PayslipItem>,
     pub gross: i64,
     pub total_deductions: i64,
     pub net: i64,

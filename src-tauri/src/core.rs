@@ -277,7 +277,7 @@ fn clean_name(s: &str, what: &str) -> Result<String, String> {
     Ok(t.to_string())
 }
 
-fn audit(
+pub(crate) fn audit(
     conn: &Connection,
     company_id: i64,
     action: &str,
@@ -2161,11 +2161,21 @@ struct BuiltItem {
     to_expiry_date: String,
 }
 
+/// One validated charge line with its GST split.
+struct BuiltCharge {
+    ledger_id: i64,
+    amount: i64,
+    gst_rate: f64,
+    cgst: i64,
+    sgst: i64,
+    igst: i64,
+}
+
 struct BuiltVoucher {
     entries: Vec<(i64, i64)>,
     cost_centres: Vec<Option<i64>>,
     items: Vec<BuiltItem>,
-    charges: Vec<(i64, i64)>,
+    charges: Vec<BuiltCharge>,
     party: Option<i64>,
     item_ledger: Option<i64>,
     ref_voucher: Option<i64>,
@@ -2209,7 +2219,8 @@ fn line_discount(gross: i64, input: &ItemInput) -> Result<(i64, i64), String> {
     Ok((discount, gross - discount))
 }
 
-/// Validate charge lines for an invoice or return. Returns (ledger_id, amount).
+/// Validate charge lines for an invoice or return. Returns each charge with
+/// its GST split.
 fn validate_charges(
     conn: &Connection,
     company_id: i64,
@@ -2217,7 +2228,8 @@ fn validate_charges(
     party: i64,
     item_ledger: i64,
     charges: &[ChargeInput],
-) -> Result<Vec<(i64, i64)>, String> {
+    interstate: bool,
+) -> Result<Vec<BuiltCharge>, String> {
     if charges.is_empty() {
         return Ok(Vec::new());
     }
@@ -2252,7 +2264,22 @@ fn validate_charges(
         if !seen.insert(c.ledger_id) {
             return Err(format!("Charge ledger '{}' appears more than once.", lname));
         }
-        out.push((c.ledger_id, c.amount));
+        let gst_rate = c.gst_rate.unwrap_or(0.0);
+        if !gst_rate.is_finite() || !(0.0..=100.0).contains(&gst_rate) {
+            return Err(format!(
+                "GST rate for charge '{}' must be between 0 and 100.",
+                lname
+            ));
+        }
+        let (cg, sg, ig) = gst_split(c.amount, gst_rate, interstate);
+        out.push(BuiltCharge {
+            ledger_id: c.ledger_id,
+            amount: c.amount,
+            gst_rate,
+            cgst: cg,
+            sgst: sg,
+            igst: ig,
+        });
     }
     Ok(out)
 }
@@ -3343,8 +3370,14 @@ fn validate_voucher(
             party,
             item_ledger,
             charges_input.unwrap_or(&[]),
+            is_interstate,
         )?;
-        let charges_total: i64 = charges.iter().map(|(_, a)| *a).sum();
+        let charges_total: i64 = charges.iter().map(|c| c.amount).sum();
+        for c in &charges {
+            cgst_total += c.cgst;
+            sgst_total += c.sgst;
+            igst_total += c.igst;
+        }
         let invoice_total = taxable_total + cgst_total + sgst_total + igst_total + charges_total;
         let cgst_ledger = if cgst_total > 0 {
             Some(find_tax_ledger(conn, company_id, "cgst")?)
@@ -3378,8 +3411,8 @@ fn validate_voucher(
             if let Some(l) = igst_ledger {
                 entries.push((l, -igst_total));
             }
-            for (lid, amt) in &charges {
-                entries.push((*lid, -*amt));
+            for c in &charges {
+                entries.push((c.ledger_id, -c.amount));
             }
         } else {
             entries = vec![(item_ledger, taxable_total)];
@@ -3392,8 +3425,8 @@ fn validate_voucher(
             if let Some(l) = igst_ledger {
                 entries.push((l, igst_total));
             }
-            for (lid, amt) in &charges {
-                entries.push((*lid, *amt));
+            for c in &charges {
+                entries.push((c.ledger_id, c.amount));
             }
             entries.push((party, -invoice_total));
         }
@@ -3918,7 +3951,22 @@ fn validate_return_voucher(
             to_expiry_date: String::new(),
         });
     }
-    let invoice_total = taxable_total + cgst_total + sgst_total + igst_total;
+    let charges = validate_charges(
+        conn,
+        company_id,
+        vtype,
+        party,
+        item_ledger,
+        charges_input.unwrap_or(&[]),
+        is_interstate,
+    )?;
+    let charges_total: i64 = charges.iter().map(|c| c.amount).sum();
+    for c in &charges {
+        cgst_total += c.cgst;
+        sgst_total += c.sgst;
+        igst_total += c.igst;
+    }
+    let invoice_total = taxable_total + cgst_total + sgst_total + igst_total + charges_total;
     let orig_total = bill_party_amount(conn, ref_id)?;
     let other_returns = bill_returns(conn, ref_id, exclude_voucher_id, None)?;
     let allocated = bill_allocated(conn, ref_id, None, None)?;
@@ -3945,9 +3993,6 @@ fn validate_return_voucher(
             return Err("Party ledger cannot be a GST tax ledger.".into());
         }
     }
-    let charges = validate_charges(conn, company_id, vtype, party, item_ledger, charges_input.unwrap_or(&[]))?;
-    let charges_total: i64 = charges.iter().map(|(_, a)| *a).sum();
-    let invoice_total = invoice_total + charges_total;
     let mut entries: Vec<(i64, i64)>;
     if is_sales_return {
         // Reverse a sale: debit sales, tax and charges, credit party.
@@ -3961,8 +4006,8 @@ fn validate_return_voucher(
         if let Some(l) = igst_ledger {
             entries.push((l, igst_total));
         }
-        for (lid, amt) in &charges {
-            entries.push((*lid, *amt));
+        for c in &charges {
+            entries.push((c.ledger_id, c.amount));
         }
     } else {
         // Reverse a purchase: debit party, credit purchase, tax and charges.
@@ -3976,8 +4021,8 @@ fn validate_return_voucher(
         if let Some(l) = igst_ledger {
             entries.push((l, -igst_total));
         }
-        for (lid, amt) in &charges {
-            entries.push((*lid, -*amt));
+        for c in &charges {
+            entries.push((c.ledger_id, -c.amount));
         }
     }
     let _ = ono;
@@ -4032,12 +4077,12 @@ fn insert_voucher_lines(
 fn insert_voucher_charges(
     tx: &rusqlite::Transaction,
     voucher_id: i64,
-    charges: &[(i64, i64)],
+    charges: &[BuiltCharge],
 ) -> Result<(), String> {
-    for (i, (lid, amount)) in charges.iter().enumerate() {
+    for (i, c) in charges.iter().enumerate() {
         tx.execute(
-            "INSERT INTO voucher_charges (voucher_id, ledger_id, amount, position) VALUES (?1, ?2, ?3, ?4)",
-            params![voucher_id, lid, amount, i as i64],
+            "INSERT INTO voucher_charges (voucher_id, ledger_id, amount, position, gst_rate, cgst_amount, sgst_amount, igst_amount) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![voucher_id, c.ledger_id, c.amount, i as i64, c.gst_rate, c.cgst, c.sgst, c.igst],
         )
         .map_err(db_err)?;
     }
@@ -5115,7 +5160,7 @@ pub fn get_voucher(conn: &Connection, voucher_id: i64) -> Result<VoucherDetail, 
     {
         let mut stmt = conn
             .prepare(
-                "SELECT c.ledger_id, l.name, c.amount FROM voucher_charges c
+                "SELECT c.ledger_id, l.name, c.amount, c.gst_rate, c.cgst_amount, c.sgst_amount, c.igst_amount FROM voucher_charges c
                  JOIN ledgers l ON l.id = c.ledger_id
                  WHERE c.voucher_id = ?1 ORDER BY c.position ASC, c.id ASC",
             )
@@ -5126,6 +5171,10 @@ pub fn get_voucher(conn: &Connection, voucher_id: i64) -> Result<VoucherDetail, 
                     ledger_id: r.get(0)?,
                     ledger_name: r.get(1)?,
                     amount: r.get(2)?,
+                    gst_rate: r.get(3)?,
+                    cgst_amount: r.get(4)?,
+                    sgst_amount: r.get(5)?,
+                    igst_amount: r.get(6)?,
                 })
             })
             .map_err(db_err)?;
@@ -5555,7 +5604,7 @@ pub fn list_vouchers_range(
     {
         let mut stmt = conn
             .prepare(
-                "SELECT c.voucher_id, c.ledger_id, l.name, c.amount
+                "SELECT c.voucher_id, c.ledger_id, l.name, c.amount, c.gst_rate, c.cgst_amount, c.sgst_amount, c.igst_amount
                  FROM voucher_charges c
                  JOIN vouchers v ON v.id = c.voucher_id
                  JOIN ledgers l ON l.id = c.ledger_id
@@ -5567,7 +5616,15 @@ pub fn list_vouchers_range(
             .query_map(params![company_id, from, to], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
-                    VoucherChargeView { ledger_id: r.get(1)?, ledger_name: r.get(2)?, amount: r.get(3)? },
+                    VoucherChargeView {
+                        ledger_id: r.get(1)?,
+                        ledger_name: r.get(2)?,
+                        amount: r.get(3)?,
+                        gst_rate: r.get(4)?,
+                        cgst_amount: r.get(5)?,
+                        sgst_amount: r.get(6)?,
+                        igst_amount: r.get(7)?,
+                    },
                 ))
             })
             .map_err(db_err)?;
@@ -5714,7 +5771,7 @@ const BACKUP_TABLES: &[&str] = &[
     "app_settings",
 ];
 
-fn check_database(conn: &Connection) -> Result<(i64, i64), String> {
+pub(crate) fn check_database(conn: &Connection) -> Result<(i64, i64), String> {
     db::integrity_check(conn)?;
     for table in BACKUP_TABLES {
         let found: i64 = conn
@@ -5737,7 +5794,7 @@ fn check_database(conn: &Connection) -> Result<(i64, i64), String> {
     Ok((companies, vouchers))
 }
 
-fn write_backup(conn: &Connection, backups_dir: &Path, prefix: &str) -> Result<String, String> {
+pub(crate) fn write_backup(conn: &Connection, backups_dir: &Path, prefix: &str) -> Result<String, String> {
     std::fs::create_dir_all(backups_dir).map_err(|e| format!("Cannot create backup folder: {}", e))?;
     db::secure_dir(backups_dir);
     let ts: String = conn

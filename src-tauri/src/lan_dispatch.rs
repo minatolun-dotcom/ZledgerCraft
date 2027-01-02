@@ -111,6 +111,12 @@ pub fn dispatch_with_app(
             let out = crate::commands::restore_encrypted_backup_inner(app.clone(), state, name, passphrase)?;
             to_value(out)
         })()),
+        "merge_backup" => Some((|| -> Result<Value, String> {
+            let app = app.ok_or("This action is only available in the desktop app.")?;
+            let name: String = arg(args, "name")?;
+            let out = crate::commands::merge_backup_inner(app.clone(), state, name)?;
+            to_value(out)
+        })()),
         "close_financial_year" => Some((|| -> Result<Value, String> {
             let app = app.ok_or("This action is only available in the desktop app.")?;
             let company_id: i64 = arg(args, "company_id")?;
@@ -874,6 +880,7 @@ fn app_commands(cmd: &str) -> Option<()> {
         "list_backups" => Some(()),
         "restore_backup" => Some(()),
         "restore_encrypted_backup" => Some(()),
+        "merge_backup" => Some(()),
         "close_financial_year" => Some(()),
         "export_gstr1_json" => Some(()),
         "export_json" => Some(()),

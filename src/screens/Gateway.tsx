@@ -207,6 +207,29 @@ export default function Gateway({
     }
   }
 
+  async function mergeBackup(name: string) {
+    if (busy) return;
+    if (
+      !await confirmDialog(
+        `Merge companies from backup '${name}' into the current books?\n\nCompanies with the same name are skipped. A safety backup is saved first.`
+      )
+    )
+      return;
+    setBusy(true);
+    setDataMsg("");
+    try {
+      const res = await api.mergeBackup(name);
+      const msg = `Merged ${res.merged.length} compan${res.merged.length === 1 ? "y" : "ies"}${
+        res.skipped.length > 0 ? `, skipped ${res.skipped.length}` : ""
+      }. Safety copy saved: ${res.safety}`;
+      notify(msg);
+      onSwitch(true);
+    } catch (e) {
+      setDataMsg(errMsg(e));
+      setBusy(false);
+    }
+  }
+
   async function restore(name: string) {
     if (busy) return;
     if (
@@ -461,7 +484,8 @@ export default function Gateway({
             )}
             <div className="state-msg" style={{ marginTop: 0 }}>
               Backups are stored in the app data folder. Restore replaces all companies and books.
-              A safety backup is saved before every restore.
+              Merge adds companies from a backup that are not in the books yet; a company with the
+              same name is skipped. A safety backup is saved before every restore or merge.
             </div>
             <div className="table-wrap">
               <table className="grid">
@@ -483,6 +507,16 @@ export default function Gateway({
                       <td>{new Date(b.modified).toLocaleString()}</td>
                       <td className="num">{formatBytes(b.size_bytes)}</td>
                       <td style={{ textAlign: "right" }}>
+                        {!b.encrypted && (
+                          <button
+                            className="small"
+                            disabled={busy}
+                            style={{ marginRight: 6 }}
+                            onClick={() => void mergeBackup(b.name)}
+                          >
+                            Merge
+                          </button>
+                        )}
                         <button
                           className="small danger"
                           disabled={busy}

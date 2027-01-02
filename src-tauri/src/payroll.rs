@@ -96,6 +96,7 @@ fn map_pay_head(row: &rusqlite::Row) -> rusqlite::Result<PayHead> {
         percent: row.get(7)?,
         percent_of: row.get(8)?,
         ledger_id: row.get(9)?,
+        employer_paid: row.get::<_, i64>(10)? != 0,
     })
 }
 
@@ -103,7 +104,7 @@ pub fn list_pay_heads(conn: &Connection, company_id: i64) -> Result<Vec<PayHead>
     core::get_company(conn, company_id)?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, company_id, name, kind, statutory, calc_type, amount, percent, percent_of, ledger_id
+            "SELECT id, company_id, name, kind, statutory, calc_type, amount, percent, percent_of, ledger_id, employer_paid
              FROM pay_heads WHERE company_id = ?1 ORDER BY kind DESC, id ASC",
         )
         .map_err(db_err)?;
@@ -119,7 +120,7 @@ pub fn list_pay_heads(conn: &Connection, company_id: i64) -> Result<Vec<PayHead>
 
 fn get_pay_head(conn: &Connection, id: i64) -> Result<PayHead, String> {
     conn.query_row(
-        "SELECT id, company_id, name, kind, statutory, calc_type, amount, percent, percent_of, ledger_id
+        "SELECT id, company_id, name, kind, statutory, calc_type, amount, percent, percent_of, ledger_id, employer_paid
          FROM pay_heads WHERE id = ?1",
         params![id],
         map_pay_head,
@@ -133,7 +134,7 @@ fn prepare_pay_head(
     conn: &Connection,
     input: &PayHeadInput,
     exclude_id: Option<i64>,
-) -> Result<(String, String, String, String, i64, f64, String), String> {
+) -> Result<(String, String, String, String, i64, f64, String, bool), String> {
     core::get_company(conn, input.company_id)?;
     let name = clean_required(&input.name, "Pay head name", 60)?;
     let kind = input.kind.trim().to_lowercase();
@@ -151,6 +152,15 @@ fn prepare_pay_head(
     }
     if kind == "earning" && statutory != "none" {
         return Err("PF, ESI and TDS are deductions. Set the pay head kind to deduction.".into());
+    }
+    let employer = input.employer_paid.unwrap_or(false);
+    if employer {
+        if kind != "deduction" {
+            return Err("Employer contributions must have the deduction kind.".into());
+        }
+        if statutory != "pf" && statutory != "esi" {
+            return Err("Employer contributions must be tagged PF or ESI.".into());
+        }
     }
     let calc_type = input.calc_type.trim().to_lowercase();
     if calc_type != "fixed" && calc_type != "percent" {
@@ -195,16 +205,25 @@ fn prepare_pay_head(
     if dup > 0 {
         return Err(format!("A pay head named '{}' already exists.", name));
     }
-    Ok((name, kind, statutory, calc_type, amount, percent, percent_of))
+    Ok((
+        name,
+        kind,
+        statutory,
+        calc_type,
+        amount,
+        percent,
+        percent_of,
+        employer,
+    ))
 }
 
 pub fn create_pay_head(conn: &mut Connection, input: &PayHeadInput) -> Result<PayHead, String> {
     let tx = conn.transaction().map_err(db_err)?;
-    let (name, kind, statutory, calc_type, amount, percent, percent_of) =
+    let (name, kind, statutory, calc_type, amount, percent, percent_of, employer) =
         prepare_pay_head(&tx, input, None)?;
     tx.execute(
-        "INSERT INTO pay_heads (company_id, name, kind, statutory, calc_type, amount, percent, percent_of)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO pay_heads (company_id, name, kind, statutory, calc_type, amount, percent, percent_of, employer_paid)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             input.company_id,
             name,
@@ -213,7 +232,8 @@ pub fn create_pay_head(conn: &mut Connection, input: &PayHeadInput) -> Result<Pa
             calc_type,
             amount,
             percent,
-            percent_of
+            percent_of,
+            if employer { 1 } else { 0 }
         ],
     )
     .map_err(db_err)?;
@@ -236,12 +256,12 @@ pub fn update_pay_head(conn: &mut Connection, pay_head_id: i64, input: &PayHeadI
         return Err("Pay head does not belong to this company.".into());
     }
     let tx = conn.transaction().map_err(db_err)?;
-    let (name, kind, statutory, calc_type, amount, percent, percent_of) =
+    let (name, kind, statutory, calc_type, amount, percent, percent_of, employer) =
         prepare_pay_head(&tx, input, Some(pay_head_id))?;
     tx.execute(
-        "UPDATE pay_heads SET name = ?1, kind = ?2, statutory = ?3, calc_type = ?4, amount = ?5, percent = ?6, percent_of = ?7
-         WHERE id = ?8",
-        params![name, kind, statutory, calc_type, amount, percent, percent_of, pay_head_id],
+        "UPDATE pay_heads SET name = ?1, kind = ?2, statutory = ?3, calc_type = ?4, amount = ?5, percent = ?6, percent_of = ?7, employer_paid = ?8
+         WHERE id = ?9",
+        params![name, kind, statutory, calc_type, amount, percent, percent_of, if employer { 1 } else { 0 }, pay_head_id],
     )
     .map_err(db_err)?;
     audit(
@@ -705,6 +725,9 @@ pub fn run_payroll(conn: &mut Connection, company_id: i64, month: &str) -> Resul
         }
         let mut total_deductions = 0i64;
         for h in &deductions {
+            if h.employer_paid {
+                continue;
+            }
             let amount = if h.calc_type == "percent" {
                 let base = if h.percent_of == "gross" { gross } else { basic_earned };
                 round_paise(base as f64 * h.percent / 100.0)
@@ -717,6 +740,28 @@ pub fn run_payroll(conn: &mut Connection, company_id: i64, month: &str) -> Resul
                     pay_head_id: h.id,
                     pay_head_name: h.name.clone(),
                     kind: "deduction".into(),
+                    statutory: h.statutory.clone(),
+                    amount,
+                });
+            }
+        }
+        // Employer contributions (PF/ESI) are an extra cost and do not
+        // reduce the employee's net pay.
+        for h in &deductions {
+            if !h.employer_paid {
+                continue;
+            }
+            let amount = if h.calc_type == "percent" {
+                let base = if h.percent_of == "gross" { gross } else { basic_earned };
+                round_paise(base as f64 * h.percent / 100.0)
+            } else {
+                round_paise(h.amount as f64 * prorate)
+            };
+            if amount > 0 {
+                items.push(LineItem {
+                    pay_head_id: h.id,
+                    pay_head_name: h.name.clone(),
+                    kind: "employer".into(),
                     statutory: h.statutory.clone(),
                     amount,
                 });
@@ -761,6 +806,28 @@ pub fn run_payroll(conn: &mut Connection, company_id: i64, month: &str) -> Resul
             continue;
         };
         if total <= 0 {
+            continue;
+        }
+        if h.employer_paid {
+            let exp = ensure_ledger(
+                &tx,
+                company_id,
+                "indirect_expenses",
+                &format!("Employer {} Expense", h.name),
+            )?;
+            let liab = ensure_ledger(
+                &tx,
+                company_id,
+                "current_liabilities",
+                &format!("{} Payable", h.name),
+            )?;
+            tx.execute(
+                "UPDATE pay_heads SET ledger_id = ?1 WHERE id = ?2",
+                params![liab, h.id],
+            )
+            .map_err(db_err)?;
+            ledger_entries.push((exp, total));
+            ledger_entries.push((liab, -total));
             continue;
         }
         let (group_key, ledger_name, signed) = if h.kind == "earning" {
@@ -985,10 +1052,13 @@ pub fn payslip(conn: &Connection, company_id: i64, employee_id: i64, month: &str
         .map_err(db_err)?;
     let mut earnings = Vec::new();
     let mut deductions = Vec::new();
+    let mut employer = Vec::new();
     for r in rows {
         let it = r.map_err(db_err)?;
         if it.kind == "earning" {
             earnings.push(it);
+        } else if it.kind == "employer" {
+            employer.push(it);
         } else {
             deductions.push(it);
         }
@@ -1024,6 +1094,7 @@ pub fn payslip(conn: &Connection, company_id: i64, employee_id: i64, month: &str
         days_in_month: days,
         earnings,
         deductions,
+        employer,
         gross,
         total_deductions,
         net,
@@ -1191,7 +1262,7 @@ pub fn statutory_report(
              JOIN payroll_lines l ON l.id = i.payroll_line_id
              JOIN payroll_runs r ON r.id = l.payroll_run_id
              JOIN employees e ON e.id = l.employee_id
-             WHERE r.company_id = ?1 AND i.statutory = ?2 AND r.month >= ?3 AND r.month <= ?4
+             WHERE r.company_id = ?1 AND i.statutory = ?2 AND i.kind <> 'employer' AND r.month >= ?3 AND r.month <= ?4
              GROUP BY r.month, e.id
              ORDER BY r.month ASC, e.code COLLATE NOCASE ASC",
         )

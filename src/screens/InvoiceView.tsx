@@ -223,7 +223,10 @@ export default function InvoiceView({
               </tr>
               {voucher.charges.map((c) => (
                 <tr key={c.ledger_id}>
-                  <td>{c.ledger_name}</td>
+                  <td>
+                    {c.ledger_name}
+                    {c.gst_rate > 0 ? ` (GST ${c.gst_rate}%)` : ""}
+                  </td>
                   <td className="num">{formatPaise(c.amount, cur)}</td>
                 </tr>
               ))}

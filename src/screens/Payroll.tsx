@@ -519,6 +519,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
     amount: "",
     percent: "",
     percent_of: "basic" as "basic" | "gross",
+    employer_paid: false,
   });
 
   const load = useCallback(async () => {
@@ -545,7 +546,10 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
       amount: "",
       percent: "",
       percent_of: "basic",
+      employer_paid: false,
     });
+    setErr("");
+    setMsg("");
   }
 
   function openEdit(h: PayHead) {
@@ -558,6 +562,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
       amount: h.amount ? (h.amount / 100).toFixed(2) : "",
       percent: h.percent ? String(h.percent) : "",
       percent_of: h.percent_of,
+      employer_paid: h.employer_paid,
     });
     setErr("");
     setMsg("");
@@ -590,6 +595,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
       amount,
       percent,
       percent_of: f.calc_type === "percent" ? f.percent_of : ("basic" as const),
+      employer_paid: f.kind === "deduction" ? f.employer_paid : false,
     };
     setBusy(true);
     try {
@@ -627,11 +633,13 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
     setErr("");
     setMsg("");
     const defaults = [
-      { name: "Basic", kind: "earning", statutory: "none", calc_type: "percent", amount: 0, percent: 100, percent_of: "basic" },
-      { name: "HRA", kind: "earning", statutory: "none", calc_type: "percent", amount: 0, percent: 40, percent_of: "basic" },
-      { name: "PF", kind: "deduction", statutory: "pf", calc_type: "percent", amount: 0, percent: 12, percent_of: "basic" },
-      { name: "ESI", kind: "deduction", statutory: "esi", calc_type: "percent", amount: 0, percent: 0.75, percent_of: "gross" },
-      { name: "TDS", kind: "deduction", statutory: "tds", calc_type: "percent", amount: 0, percent: 10, percent_of: "gross" },
+      { name: "Basic", kind: "earning", statutory: "none", calc_type: "percent", amount: 0, percent: 100, percent_of: "basic", employer_paid: false },
+      { name: "HRA", kind: "earning", statutory: "none", calc_type: "percent", amount: 0, percent: 40, percent_of: "basic", employer_paid: false },
+      { name: "PF", kind: "deduction", statutory: "pf", calc_type: "percent", amount: 0, percent: 12, percent_of: "basic", employer_paid: false },
+      { name: "ESI", kind: "deduction", statutory: "esi", calc_type: "percent", amount: 0, percent: 0.75, percent_of: "gross", employer_paid: false },
+      { name: "TDS", kind: "deduction", statutory: "tds", calc_type: "percent", amount: 0, percent: 10, percent_of: "gross", employer_paid: false },
+      { name: "Employer PF", kind: "deduction", statutory: "pf", calc_type: "percent", amount: 0, percent: 12, percent_of: "basic", employer_paid: true },
+      { name: "Employer ESI", kind: "deduction", statutory: "esi", calc_type: "percent", amount: 0, percent: 3.25, percent_of: "gross", employer_paid: true },
     ] as const;
     let added = 0;
     try {
@@ -646,6 +654,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
           amount: d.amount,
           percent: d.percent,
           percent_of: d.percent_of,
+          employer_paid: d.employer_paid,
         });
         added++;
       }
@@ -690,7 +699,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
                 value={f.kind}
                 onChange={(e) => {
                   const kind = e.target.value as "earning" | "deduction";
-                  setF({ ...f, kind, statutory: kind === "earning" ? "none" : f.statutory });
+                  setF({ ...f, kind, statutory: kind === "earning" ? "none" : f.statutory, employer_paid: kind === "earning" ? false : f.employer_paid });
                 }}
               >
                 <option value="earning">Earning</option>
@@ -707,8 +716,24 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
                 <option value="none">None</option>
                 <option value="pf">PF</option>
                 <option value="esi">ESI</option>
-                <option value="tds">TDS</option>
+                <option value="tds" disabled={f.employer_paid}>TDS</option>
               </select>
+            </div>
+            <div className="field">
+              <label>Paid By</label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 400 }}>
+                <input
+                  type="checkbox"
+                  disabled={f.kind === "earning"}
+                  checked={f.employer_paid}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    const statutory = on && (f.statutory === "none" || f.statutory === "tds") ? "pf" : f.statutory;
+                    setF({ ...f, employer_paid: on, statutory });
+                  }}
+                />
+                Employer (extra cost, not deducted from pay)
+              </label>
             </div>
             <div className="field">
               <label>Calculation</label>
@@ -773,7 +798,7 @@ function PayHeadsView({ company, onBack, notify }: SubProps) {
             {list.map((h) => (
               <tr key={h.id}>
                 <td>{h.name}</td>
-                <td>{h.kind === "earning" ? "Earning" : "Deduction"}</td>
+                <td>{h.employer_paid ? "Employer" : h.kind === "earning" ? "Earning" : "Deduction"}</td>
                 <td>{h.statutory === "none" ? "—" : h.statutory.toUpperCase()}</td>
                 <td>{calcText(h)}</td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>

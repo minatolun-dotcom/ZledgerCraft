@@ -448,8 +448,14 @@ function VoucherEntry({
         }))
       : [{ item_id: null, qty: "", rate: "", discount: "", batch_no: "", expiry_date: "", godown_id: null }]
   );
-  const [charges, setCharges] = useState<{ ledger_id: number | null; amount: string }[]>(() =>
-    (initial?.charges ?? []).map((c) => ({ ledger_id: c.ledger_id, amount: (c.amount / 100).toFixed(2) }))
+  const [charges, setCharges] = useState<
+    { ledger_id: number | null; amount: string; gst_rate: string }[]
+  >(() =>
+    (initial?.charges ?? []).map((c) => ({
+      ledger_id: c.ledger_id,
+      amount: (c.amount / 100).toFixed(2),
+      gst_rate: c.gst_rate ? String(c.gst_rate) : "0",
+    }))
   );
   const [openBillsByLedger, setOpenBillsByLedger] = useState<Record<number, OpenBill[]>>({});
   const [allocAmounts, setAllocAmounts] = useState<Record<number, string>>(() => {
@@ -722,6 +728,16 @@ function VoucherEntry({
   const interstate = isReturn
     ? source?.is_interstate ?? false
     : isInterstate(company.state, partyLedger?.state ?? "");
+  const chargeTax = charges.reduce(
+    (t, c) => {
+      const p = parseAmount(c.amount.trim());
+      const rate = Number(c.gst_rate.trim() || "0");
+      if (isNaN(p) || p <= 0 || !isFinite(rate) || rate <= 0) return t;
+      const x = gstSplit(p, rate, interstate);
+      return { cgst: t.cgst + x.cgst, sgst: t.sgst + x.sgst, igst: t.igst + x.igst };
+    },
+    { cgst: 0, sgst: 0, igst: 0 }
+  );
   const rowTax = (r: ItemRow) => {
     const it = stockItems.find((s) => s.id === r.item_id);
     const a = rowAmt(r);
@@ -744,7 +760,12 @@ function VoucherEntry({
         },
         { cgst: 0, sgst: 0, igst: 0 }
       );
-  const grandTotal = itemTotal + taxTotals.cgst + taxTotals.sgst + taxTotals.igst + chargeTotal;
+  const allTax = {
+    cgst: taxTotals.cgst + chargeTax.cgst,
+    sgst: taxTotals.sgst + chargeTax.sgst,
+    igst: taxTotals.igst + chargeTax.igst,
+  };
+  const grandTotal = itemTotal + allTax.cgst + allTax.sgst + allTax.igst + chargeTotal;
 
   async function save() {
     if (busy) return;
@@ -773,7 +794,7 @@ function VoucherEntry({
         manualNo = n;
       }
     }
-    const chargeList: { ledger_id: number; amount: number }[] = [];
+    const chargeList: { ledger_id: number; amount: number; gst_rate: number }[] = [];
     if (isInv || isReturn) {
       for (let i = 0; i < charges.length; i++) {
         const c = charges[i];
@@ -787,7 +808,12 @@ function VoucherEntry({
           setFormErr(`Charge line ${i + 1}: enter an amount greater than zero.`);
           return;
         }
-        chargeList.push({ ledger_id: c.ledger_id, amount: a });
+        const rate = c.gst_rate.trim() === "" ? 0 : Number(c.gst_rate.trim());
+        if (!isFinite(rate) || rate < 0 || rate > 100) {
+          setFormErr(`Charge line ${i + 1}: GST rate must be between 0 and 100.`);
+          return;
+        }
+        chargeList.push({ ledger_id: c.ledger_id, amount: a, gst_rate: rate });
       }
     }
     let input: VoucherInput;
@@ -1906,13 +1932,13 @@ function VoucherEntry({
             <div className="state-msg" style={{ marginTop: 8 }}>
               {isSales
                 ? `Dr Party ${formatPaise(grandTotal, cur)} / Cr ${itemLedgerId ? itemLedgerOptions.find((o) => o.id === itemLedgerId)?.label ?? "Sales" : "Sales"} ${formatPaise(itemTotal, cur)}${
-                    taxTotals.cgst + taxTotals.sgst + taxTotals.igst > 0
-                      ? ` + GST ${formatPaise(taxTotals.cgst + taxTotals.sgst + taxTotals.igst, cur)}`
+                    allTax.cgst + allTax.sgst + allTax.igst > 0
+                      ? ` + GST ${formatPaise(allTax.cgst + allTax.sgst + allTax.igst, cur)}`
                       : ""
                   }${chargeTotal > 0 ? ` + Charges ${formatPaise(chargeTotal, cur)}` : ""}`
                 : `Dr ${itemLedgerId ? itemLedgerOptions.find((o) => o.id === itemLedgerId)?.label ?? "Purchases" : "Purchases"} ${formatPaise(itemTotal, cur)}${
-                    taxTotals.cgst + taxTotals.sgst + taxTotals.igst > 0
-                      ? ` + GST ${formatPaise(taxTotals.cgst + taxTotals.sgst + taxTotals.igst, cur)}`
+                    allTax.cgst + allTax.sgst + allTax.igst > 0
+                      ? ` + GST ${formatPaise(allTax.cgst + allTax.sgst + allTax.igst, cur)}`
                       : ""
                   }${chargeTotal > 0 ? ` + Charges ${formatPaise(chargeTotal, cur)}` : ""} / Cr Party ${formatPaise(grandTotal, cur)}`}
             </div>
@@ -1923,15 +1949,20 @@ function VoucherEntry({
           <div className="table-wrap" style={{ marginTop: 12 }}>
             <div className="summary-chips" style={{ marginBottom: 6 }}>
               <b>Other Charges</b>
-              <span className="muted">No GST on charges. They post to the selected ledger.</span>
+              <span className="muted">
+                GST on a charge posts to the CGST/SGST/IGST ledger like item GST.
+              </span>
             </div>
             {charges.length > 0 && (
               <table className="grid">
                 <thead>
                   <tr>
-                    <th style={{ width: "55%" }}>Charge Ledger</th>
-                    <th className="num" style={{ width: "25%" }}>
+                    <th style={{ width: "45%" }}>Charge Ledger</th>
+                    <th className="num" style={{ width: "20%" }}>
                       Amount
+                    </th>
+                    <th className="num" style={{ width: "15%" }}>
+                      GST %
                     </th>
                     <th></th>
                   </tr>
@@ -1963,6 +1994,19 @@ function VoucherEntry({
                         />
                       </td>
                       <td>
+                        <input
+                          className="num"
+                          style={{ width: "100%" }}
+                          type="text"
+                          inputMode="decimal"
+                          value={c.gst_rate}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCharges((cs) => cs.map((x, idx) => (idx === i ? { ...x, gst_rate: v } : x)));
+                          }}
+                        />
+                      </td>
+                      <td>
                         <button
                           className="small danger"
                           title="Remove charge"
@@ -1976,10 +2020,17 @@ function VoucherEntry({
                 </tbody>
               </table>
             )}
+            {chargeTotal > 0 && (
+              <div className="state-msg" style={{ marginTop: 6 }}>
+                Charge GST: {formatPaise(chargeTax.cgst + chargeTax.sgst + chargeTax.igst, cur)}
+                {chargeTax.cgst > 0 ? ` (CGST ${formatPaise(chargeTax.cgst, cur)}, SGST ${formatPaise(chargeTax.sgst, cur)})` : ""}
+                {chargeTax.igst > 0 ? ` (IGST ${formatPaise(chargeTax.igst, cur)})` : ""}
+              </div>
+            )}
             <div className="row" style={{ marginTop: 6 }}>
               <button
                 className="small"
-                onClick={() => setCharges((cs) => [...cs, { ledger_id: null, amount: "" }])}
+                onClick={() => setCharges((cs) => [...cs, { ledger_id: null, amount: "", gst_rate: "0" }])}
               >
                 + Add Charge
               </button>

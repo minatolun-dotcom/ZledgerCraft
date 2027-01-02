@@ -155,6 +155,17 @@ export interface VoucherChargeView {
   ledger_id: number;
   ledger_name: string;
   amount: number;
+  gst_rate: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+}
+
+/** Result of merging companies from another backup file. */
+export interface MergeResult {
+  merged: string[];
+  skipped: string[];
+  safety: string;
 }
 
 export interface BillAllocationInput {
@@ -1136,7 +1147,7 @@ export interface VoucherInput {
     to_batch_no?: string | null;
     to_expiry_date?: string | null;
   }[] | null;
-  charges?: { ledger_id: number; amount: number }[] | null;
+  charges?: { ledger_id: number; amount: number; gst_rate?: number | null }[] | null;
 }
 
 // True in the desktop window. False in a browser on the local network (LAN share).
@@ -1191,6 +1202,7 @@ export interface PayHead {
   percent: number;
   percent_of: PercentBase;
   ledger_id: number | null;
+  employer_paid: boolean;
 }
 
 export interface PayHeadInput {
@@ -1202,6 +1214,7 @@ export interface PayHeadInput {
   amount: number;
   percent: number;
   percent_of?: PercentBase;
+  employer_paid?: boolean;
 }
 
 export interface Employee {
@@ -1318,6 +1331,7 @@ export interface Payslip {
   days_in_month: number;
   earnings: PayslipItem[];
   deductions: PayslipItem[];
+  employer: PayslipItem[];
   gross: number;
   total_deductions: number;
   net: number;
@@ -1483,6 +1497,7 @@ export const api = {
     call<string>("backup_database_encrypted", { passphrase }),
   listBackups: () => call<BackupInfo[]>("list_backups"),
   restoreBackup: (name: string) => call<string>("restore_backup", { name }),
+  mergeBackup: (name: string) => call<MergeResult>("merge_backup", { name }),
   restoreEncryptedBackup: (name: string, passphrase: string) =>
     call<string>("restore_encrypted_backup", { name, passphrase }),
   verifyDatabase: () => call<DbHealth>("verify_database"),

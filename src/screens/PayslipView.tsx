@@ -164,6 +164,27 @@ export default function PayslipView({
               </tr>
             </tbody>
           </table>
+          {slip.employer.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <b>Employer contributions (not part of net pay)</b>
+              <table className="grid inv-table" style={{ marginTop: 4 }}>
+                <thead>
+                  <tr>
+                    <th>Pay Head</th>
+                    <th className="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {slip.employer.map((e, i) => (
+                    <tr key={i}>
+                      <td>{e.name}</td>
+                      <td className="num">{formatPaise(e.amount, cur)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div className="inv-totals" style={{ marginTop: 10 }}>
             <div className="inv-words">
               <b>Net Pay:</b> {formatPaise(slip.net, cur)}

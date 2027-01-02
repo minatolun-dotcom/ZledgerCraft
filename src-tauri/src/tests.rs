@@ -4090,7 +4090,7 @@ fn line_discounts_and_charges_post_gst_on_net() {
                 discount_percent: Some(10.0),
                 ..Default::default()
             }]),
-            charges: Some(vec![ChargeInput { ledger_id: freight_out, amount: 50_000 }]),
+            charges: Some(vec![ChargeInput { ledger_id: freight_out, amount: 50_000, gst_rate: None }]),
             ..Default::default()
         },
     )
@@ -4128,7 +4128,7 @@ fn line_discounts_and_charges_post_gst_on_net() {
                 discount_amount: Some(5_000),
                 ..Default::default()
             }]),
-            charges: Some(vec![ChargeInput { ledger_id: freight_in, amount: 20_000 }]),
+            charges: Some(vec![ChargeInput { ledger_id: freight_in, amount: 20_000, gst_rate: None }]),
             ..Default::default()
         },
     )
@@ -4166,7 +4166,7 @@ fn line_discounts_and_charges_post_gst_on_net() {
                 ref_item_id: Some(src.items[0].voucher_item_id),
                 ..Default::default()
             }]),
-            charges: Some(vec![ChargeInput { ledger_id: freight_out, amount: 10_000 }]),
+            charges: Some(vec![ChargeInput { ledger_id: freight_out, amount: 10_000, gst_rate: None }]),
             ..Default::default()
         },
     )
@@ -4227,7 +4227,7 @@ fn line_discounts_and_charges_post_gst_on_net() {
             party_ledger_id: Some(party),
             item_ledger_id: Some(sales),
             items: Some(vec![ItemInput { item_id: mouse, qty: 1.0, rate: 100, ..Default::default() }]),
-            charges: Some(vec![ChargeInput { ledger_id: party, amount: 100 }]),
+            charges: Some(vec![ChargeInput { ledger_id: party, amount: 100, gst_rate: None }]),
             ..Default::default()
         },
     )
@@ -4244,7 +4244,7 @@ fn line_discounts_and_charges_post_gst_on_net() {
                 EntryInput { ledger_id: supplier, amount: 10_000, ..Default::default() },
                 EntryInput { ledger_id: cash, amount: -10_000, ..Default::default() },
             ]),
-            charges: Some(vec![ChargeInput { ledger_id: freight_in, amount: 100 }]),
+            charges: Some(vec![ChargeInput { ledger_id: freight_in, amount: 100, gst_rate: None }]),
             ..Default::default()
         },
     )
@@ -5782,6 +5782,7 @@ fn pay_head(f: &mut Fixture, name: &str, kind: &str, statutory: &str, calc: &str
             amount,
             percent,
             percent_of: Some(percent_of.into()),
+            employer_paid: None,
         },
     )
     .unwrap()
@@ -8154,5 +8155,371 @@ fn update_download_checks_sha256_and_replaces_appimage() {
     assert!(rollback_file(&target)
         .unwrap_err()
         .contains("no previous version"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gst_on_charges_posts_tax_and_includes_it_in_totals() {
+    let mut f = setup();
+    let (cgst_id, sgst_id) = tax_ledgers(&mut f);
+    let igst_id = ledger_full(&mut f, "IGST", "duties_taxes", 0, None, None, Some("igst"));
+    let sales = ledger(&mut f, "Sales", "sales_accounts", 0);
+    let party = ledger(&mut f, "Ramesh Traders", "sundry_debtors", 0);
+    let far_party = ledger_full(&mut f, "Gujarat Buyer", "sundry_debtors", 0, Some("Gujarat"), None, None);
+    let freight = ledger(&mut f, "Freight Outward", "indirect_expenses", 0);
+    let mouse = item_ext(&mut f, "Mouse", 0.0, 0, Some("8471"), Some(18.0));
+    let entry = |v: &VoucherDetail, lid: i64| {
+        v.entries
+            .iter()
+            .find(|e| e.ledger_id == lid)
+            .map(|e| e.amount)
+            .unwrap_or(0)
+    };
+
+    // Intra-state sale: 1 x 100.00 item (GST 9+9) and 50.00 freight with 18% GST (9+9).
+    let s = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "sales".into(),
+            date: "2026-04-10".into(),
+            party_ledger_id: Some(party),
+            item_ledger_id: Some(sales),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 1.0,
+                rate: 10_000,
+                ..Default::default()
+            }]),
+            charges: Some(vec![ChargeInput {
+                ledger_id: freight,
+                amount: 5_000,
+                gst_rate: Some(18.0),
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(s.taxable_value, 10_000);
+    assert_eq!(s.cgst_amount, 1_350);
+    assert_eq!(s.sgst_amount, 1_350);
+    assert_eq!(s.igst_amount, 0);
+    assert_eq!(s.total, 17_700);
+    assert_eq!(entry(&s, party), 17_700);
+    assert_eq!(entry(&s, sales), -10_000);
+    assert_eq!(entry(&s, freight), -5_000);
+    assert_eq!(entry(&s, cgst_id), -1_350);
+    assert_eq!(entry(&s, sgst_id), -1_350);
+    assert_eq!(s.charges.len(), 1);
+    assert_eq!(s.charges[0].gst_rate, 18.0);
+    assert_eq!(s.charges[0].cgst_amount, 450);
+    assert_eq!(s.charges[0].sgst_amount, 450);
+    assert_eq!(s.charges[0].igst_amount, 0);
+
+    // Inter-state sale: the same freight takes 18% IGST.
+    let s2 = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "sales".into(),
+            date: "2026-04-11".into(),
+            party_ledger_id: Some(far_party),
+            item_ledger_id: Some(sales),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 1.0,
+                rate: 10_000,
+                ..Default::default()
+            }]),
+            charges: Some(vec![ChargeInput {
+                ledger_id: freight,
+                amount: 5_000,
+                gst_rate: Some(18.0),
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(s2.cgst_amount, 0);
+    assert_eq!(s2.sgst_amount, 0);
+    assert_eq!(s2.igst_amount, 2_700);
+    assert_eq!(s2.total, 17_700);
+    assert_eq!(entry(&s2, igst_id), -2_700);
+    assert_eq!(s2.charges[0].igst_amount, 900);
+
+    // Credit note returns the charge with its GST (intra-state sale s).
+    let src = core::return_source(&f.conn, s.id, None).unwrap();
+    let r = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "sales_return".into(),
+            date: "2026-04-12".into(),
+            ref_voucher_id: Some(s.id),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 1.0,
+                rate: 0,
+                ref_item_id: Some(src.items[0].voucher_item_id),
+                ..Default::default()
+            }]),
+            charges: Some(vec![ChargeInput {
+                ledger_id: freight,
+                amount: 5_000,
+                gst_rate: Some(18.0),
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.cgst_amount, 1_350);
+    assert_eq!(r.sgst_amount, 1_350);
+    assert_eq!(r.total, 17_700);
+    assert_eq!(entry(&r, cgst_id), 1_350);
+    assert_eq!(entry(&r, freight), 5_000);
+
+    // A charge GST rate outside 0..100 is refused.
+    let err = core::create_voucher(
+        &mut f.conn,
+        &VoucherInput {
+            company_id: f.company.id,
+            voucher_type: "sales".into(),
+            date: "2026-04-13".into(),
+            party_ledger_id: Some(party),
+            item_ledger_id: Some(sales),
+            items: Some(vec![ItemInput {
+                item_id: mouse,
+                qty: 1.0,
+                rate: 10_000,
+                ..Default::default()
+            }]),
+            charges: Some(vec![ChargeInput {
+                ledger_id: freight,
+                amount: 5_000,
+                gst_rate: Some(150.0),
+            }]),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("GST rate for charge"), "{}", err);
+}
+
+#[test]
+fn payroll_employer_contributions_are_extra_cost() {
+    let mut f = setup();
+    setup_payroll_heads(&mut f);
+    let epf = payroll::create_pay_head(
+        &mut f.conn,
+        &PayHeadInput {
+            company_id: f.company.id,
+            name: "Employer PF".into(),
+            kind: "deduction".into(),
+            statutory: Some("pf".into()),
+            calc_type: "percent".into(),
+            amount: 0,
+            percent: 12.0,
+            percent_of: Some("basic".into()),
+            employer_paid: Some(true),
+        },
+    )
+    .unwrap();
+    assert!(epf.employer_paid);
+    payroll::create_pay_head(
+        &mut f.conn,
+        &PayHeadInput {
+            company_id: f.company.id,
+            name: "Employer ESI".into(),
+            kind: "deduction".into(),
+            statutory: Some("esi".into()),
+            calc_type: "percent".into(),
+            amount: 0,
+            percent: 3.25,
+            percent_of: Some("gross".into()),
+            employer_paid: Some(true),
+        },
+    )
+    .unwrap();
+    let emp = employee(&mut f, "E001", "Asha Rao", 1_000_000, "ABCDE1234F", "100000000001", "3100000001");
+
+    let res = payroll::run_payroll(&mut f.conn, f.company.id, "2026-04").unwrap();
+    // Basic 10,000 + HRA 4,000 = gross 14,000. Employee PF 1,200, ESI 105, TDS 1,400 = 2,705.
+    // Employer PF 1,200 and ESI 455 are extra cost and do not change net pay.
+    assert_eq!(res.gross, 1_400_000);
+    assert_eq!(res.deductions, 270_500);
+    assert_eq!(res.net, 1_129_500);
+
+    let v = core::get_voucher(&f.conn, res.voucher_id).unwrap();
+    let balance: i64 = v.entries.iter().map(|e| e.amount).sum();
+    assert_eq!(balance, 0);
+    let entry = |name: &str| {
+        v.entries
+            .iter()
+            .find(|e| e.ledger_name == name)
+            .map(|e| e.amount)
+            .unwrap_or(0)
+    };
+    assert_eq!(entry("Salary - Basic"), 1_000_000);
+    assert_eq!(entry("Salary - HRA"), 400_000);
+    assert_eq!(entry("PF Payable"), -120_000);
+    assert_eq!(entry("ESI Payable"), -10_500);
+    assert_eq!(entry("TDS Payable"), -140_000);
+    assert_eq!(entry("Salary Payable"), -1_129_500);
+    assert_eq!(entry("Employer Employer PF Expense"), 120_000);
+    assert_eq!(entry("Employer PF Payable"), -120_000);
+    assert_eq!(entry("Employer Employer ESI Expense"), 45_500);
+    assert_eq!(entry("Employer ESI Payable"), -45_500);
+
+    let slip = payroll::payslip(&f.conn, f.company.id, emp.id, "2026-04").unwrap();
+    assert_eq!(slip.deductions.len(), 3);
+    assert_eq!(slip.employer.len(), 2);
+    assert_eq!(slip.net, 1_129_500);
+    // The PF working file keeps the employee share only.
+    let pf = payroll::statutory_report(&f.conn, f.company.id, "pf", "2026-04", "2026-04").unwrap();
+    assert_eq!(pf.totals[0].amount, 120_000);
+
+    // Employer contributions must be PF or ESI, not TDS or an earning.
+    let err = payroll::create_pay_head(
+        &mut f.conn,
+        &PayHeadInput {
+            company_id: f.company.id,
+            name: "Employer TDS".into(),
+            kind: "deduction".into(),
+            statutory: Some("tds".into()),
+            calc_type: "percent".into(),
+            amount: 0,
+            percent: 10.0,
+            percent_of: Some("gross".into()),
+            employer_paid: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("PF or ESI"), "{}", err);
+    let err = payroll::create_pay_head(
+        &mut f.conn,
+        &PayHeadInput {
+            company_id: f.company.id,
+            name: "Employer Bonus".into(),
+            kind: "earning".into(),
+            statutory: Some("pf".into()),
+            calc_type: "fixed".into(),
+            amount: 500_000,
+            percent: 0.0,
+            percent_of: None,
+            employer_paid: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("deduction"), "{}", err);
+}
+
+#[test]
+fn backup_merge_adds_companies_from_another_database() {
+    let dir = temp_backup_dir("merge");
+    let mut live = setup();
+    let live_cash = ledger(&mut live, "Cash", "cash", 100_000);
+    let live_rent = ledger(&mut live, "Rent", "indirect_expenses", 0);
+    accounting(&mut live, "payment", "2026-04-02", vec![(live_rent, 20_000), (live_cash, -20_000)]).unwrap();
+
+    // Build a second database with its own company and one balanced voucher.
+    let mut other = setup();
+    let oc = core::create_company(
+        &mut other.conn,
+        &CompanyInput {
+            name: "Other Co".into(),
+            books_from: "2026-04-01".into(),
+            address: Some("Pune".into()),
+            currency: None,
+            state: Some("Maharashtra".into()),
+            gstin: None,
+        },
+    )
+    .unwrap();
+    let mut make_ledger = |name: &str, key: &str, opening: i64| -> i64 {
+        let gid = group_id(&other.conn, oc.id, key);
+        core::create_ledger(
+            &mut other.conn,
+            &LedgerInput {
+                company_id: oc.id,
+                name: name.into(),
+                group_id: gid,
+                opening_balance: opening,
+                state: None,
+                gstin: None,
+                gst_type: None,
+                address: None,
+                credit_days: None,
+                interest_rate: None,
+                interest_grace_days: None,
+                bank_name: None,
+                bank_account: None,
+                bank_ifsc: None,
+                bank_branch: None,
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let cash2 = make_ledger("Cash", "cash", 50_000);
+    let rent2 = make_ledger("Rent", "indirect_expenses", 0);
+    core::create_voucher(
+        &mut other.conn,
+        &VoucherInput {
+            company_id: oc.id,
+            voucher_type: "payment".into(),
+            date: "2026-04-03".into(),
+            narration: Some("Other entry".into()),
+            entries: Some(vec![
+                EntryInput { ledger_id: rent2, amount: 30_000, ..Default::default() },
+                EntryInput { ledger_id: cash2, amount: -30_000, ..Default::default() },
+            ]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let backup = core::export_backup(&other.conn, &dir).unwrap();
+    drop(other);
+
+    let res = crate::merge::merge_backup(&mut live.conn, std::path::Path::new(&backup), "other.db", &dir).unwrap();
+    assert_eq!(res.merged, vec!["Other Co".to_string()]);
+    assert_eq!(res.skipped, vec!["Test Co".to_string()]);
+    assert!(std::path::Path::new(&res.safety).is_file());
+    assert!(res.safety.contains("pre-merge"));
+
+    let companies = core::list_companies(&live.conn).unwrap();
+    assert_eq!(companies.len(), 2);
+    let moved = companies.iter().find(|c| c.name == "Other Co").unwrap();
+    assert_eq!(moved.address, "Pune");
+    let count = |sql: &str| -> i64 { live.conn.query_row(sql, rusqlite::params![moved.id], |r| r.get(0)).unwrap() };
+    assert_eq!(count("SELECT COUNT(*) FROM ledgers WHERE company_id = ?1"), 2);
+    assert_eq!(count("SELECT COUNT(*) FROM vouchers WHERE company_id = ?1"), 1);
+    assert_eq!(count("SELECT COUNT(*) FROM voucher_entries e JOIN vouchers v ON v.id = e.voucher_id WHERE v.company_id = ?1"), 2);
+    assert_eq!(
+        count("SELECT COALESCE(SUM(e.amount), 1) FROM voucher_entries e JOIN vouchers v ON v.id = e.voucher_id WHERE v.company_id = ?1"),
+        0
+    );
+    // Every moved entry points at a ledger of the moved company.
+    assert_eq!(
+        count("SELECT COUNT(*) FROM voucher_entries e JOIN vouchers v ON v.id = e.voucher_id JOIN ledgers l ON l.id = e.ledger_id WHERE v.company_id = ?1 AND l.company_id <> ?1"),
+        0
+    );
+    let detail: String = live
+        .conn
+        .query_row("SELECT detail FROM audit_log WHERE entity = 'backup' AND action = 'merge' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    assert!(detail.contains("Other Co"), "{}", detail);
+    // The live company's own books are unchanged.
+    assert_eq!(
+        live.conn
+            .query_row("SELECT COUNT(*) FROM vouchers WHERE company_id = ?1", rusqlite::params![live.company.id], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+
+    // Running the same merge again skips both companies and changes nothing.
+    let again = crate::merge::merge_backup(&mut live.conn, std::path::Path::new(&backup), "other.db", &dir).unwrap();
+    assert!(again.merged.is_empty());
+    assert_eq!(again.skipped.len(), 2);
+    assert_eq!(core::list_companies(&live.conn).unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

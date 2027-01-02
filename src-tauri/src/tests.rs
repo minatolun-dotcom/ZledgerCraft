@@ -6854,6 +6854,75 @@ fn bank_statement_csv_import_previews_matches_and_refuses_errors() {
 }
 
 #[test]
+fn bank_statement_ofx_and_qif_files_are_parsed() {
+    let mut f = setup();
+    let bank = ledger(&mut f, "Bank", "bank", 100_000);
+    let customer = ledger_with(&mut f, "Customer", "sundry_debtors", 0, None, None).unwrap().id;
+    let rent = ledger(&mut f, "Rent", "indirect_expenses", 0);
+    let rec = accounting(&mut f, "receipt", "2026-04-10", vec![(bank, 50_000), (customer, -50_000)]).unwrap();
+    let pay = accounting(&mut f, "payment", "2026-04-15", vec![(rent, 20_000), (bank, -20_000)]).unwrap();
+    let rec_entry = bank_entry_id(&f.conn, rec.id, bank);
+    let pay_entry = bank_entry_id(&f.conn, pay.id, bank);
+    let dir = temp_import_dir("bankofx");
+    let ofx = "OFXHEADER:100\nDATA:OFXSGML\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>\n\
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260410120000[+5.5:IST]<TRNAMT>500.00<FITID>FIT001<NAME>UPI from Customer</STMTTRN>\n\
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260414<TRNAMT>-200.00<FITID>FIT002<NAME>Rent paid<MEMO>April rent</STMTTRN>\n\
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260420<TRNAMT>-50.00<FITID>FIT003<NAME>Cash withdrawal</STMTTRN>\n\
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n";
+    std::fs::write(dir.join("stmt.ofx"), ofx).unwrap();
+    let prev = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "stmt.ofx").unwrap();
+    assert_eq!(prev.total_rows, 3);
+    assert_eq!(prev.error_count, 0);
+    assert_eq!(prev.matched_rows, 2);
+    assert_eq!(prev.unmatched_rows, 1);
+    assert_eq!(prev.withdrawals, 25_000);
+    assert_eq!(prev.deposits, 50_000);
+    assert_eq!(prev.rows[0].date, "2026-04-10");
+    assert_eq!(prev.rows[0].description, "UPI from Customer");
+    assert_eq!(prev.rows[0].reference, "FIT001");
+    assert_eq!(prev.rows[0].deposit, 50_000);
+    assert_eq!(prev.rows[0].matched_entry_id, Some(rec_entry));
+    assert_eq!(prev.rows[1].date, "2026-04-14");
+    assert_eq!(prev.rows[1].description, "Rent paid - April rent");
+    assert_eq!(prev.rows[1].matched_entry_id, Some(pay_entry));
+    assert_eq!(prev.rows[2].description, "Cash withdrawal");
+    assert_eq!(prev.rows[2].matched_entry_id, None);
+    let res = core::apply_bank_statement(&mut f.conn, &dir, f.company.id, bank, "stmt.ofx", &[]).unwrap();
+    assert_eq!(res.matched, 2);
+
+    // QIF: Bank section transactions, a category list section to skip, and
+    // one bad row that must show an error.
+    let qif = "!Type:Cat\nNExpenses\n^\n!Type:Bank\n\
+D04/10/2026\nT1,000.00\nPInterest\nNCHQ9\n^\n\
+D04/12'26\nT-250.50\nPRent\nMShop rent\n^\n\
+Dnot-a-date\nTbad\nPBad row\n^\n";
+    std::fs::write(dir.join("stmt.qif"), qif).unwrap();
+    let qprev = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "stmt.qif").unwrap();
+    assert_eq!(qprev.total_rows, 3);
+    assert_eq!(qprev.rows[0].date, "2026-04-10");
+    assert_eq!(qprev.rows[0].description, "Interest");
+    assert_eq!(qprev.rows[0].reference, "CHQ9");
+    assert_eq!(qprev.rows[0].deposit, 100_000);
+    assert_eq!(qprev.rows[1].date, "2026-04-12");
+    assert_eq!(qprev.rows[1].description, "Rent - Shop rent");
+    assert_eq!(qprev.rows[1].withdrawal, 25_050);
+    assert!(qprev.rows[2].error.contains("valid date"), "{}", qprev.rows[2].error);
+    assert!(qprev.rows[2].error.contains("withdrawal amount"), "{}", qprev.rows[2].error);
+    assert_eq!(qprev.error_count, 1);
+
+    // Unsupported or empty files give clear errors.
+    std::fs::write(dir.join("empty.ofx"), "<OFX></OFX>").unwrap();
+    let err = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "empty.ofx").unwrap_err();
+    assert!(err.contains("No transactions found"), "{}", err);
+    std::fs::write(dir.join("empty.qif"), "!Type:Cat\nNFood\n^\n").unwrap();
+    let err = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "empty.qif").unwrap_err();
+    assert!(err.contains("No transactions found"), "{}", err);
+    let err = core::preview_bank_statement(&f.conn, &dir, f.company.id, bank, "../stmt.ofx").unwrap_err();
+    assert_eq!(err, "Invalid file name.");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn bank_statement_manual_match_picks_entry() {
     let mut f = setup();
     let bank = ledger(&mut f, "Bank", "bank", 100_000);

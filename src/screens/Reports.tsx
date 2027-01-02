@@ -2168,7 +2168,7 @@ function BankReconView({ company, onBack }: ViewProps) {
           </div>
           {showImport && (
             <div className="panel no-print" style={{ marginBottom: 12 }}>
-              <h3>Import Bank Statement (CSV or Excel)</h3>
+              <h3>Import Bank Statement (CSV, Excel, OFX or QIF)</h3>
               {stmtErr && <div className="formerror">{stmtErr}</div>}
               {stmtMsg && (
                 <div className="state-msg" style={{ marginTop: 0 }}>
@@ -2176,12 +2176,13 @@ function BankReconView({ company, onBack }: ViewProps) {
                 </div>
               )}
               <div className="state-msg" style={{ marginTop: 0 }}>
-                Folder: <b>{importFiles?.dir ?? "..."}</b>. Columns: Date, Description,
-                Reference, Withdrawal, Deposit. First row is the header. Deposits match
-                debits and withdrawals match credits in {data.ledger_name}, same amount,
-                within 7 days. Pick another entry in the Match column to override the
-                automatic match; a manual pick needs the same amount and direction. If any
-                row has an error, nothing is marked.
+                Folder: <b>{importFiles?.dir ?? "..."}</b>. For CSV or Excel, columns are
+                Date, Description, Reference, Withdrawal, Deposit and the first row is the
+                header. OFX/QFX bank downloads and QIF files are read as they are. Deposits
+                match debits and withdrawals match credits in {data.ledger_name}, same
+                amount, within 7 days. Pick another entry in the Match column to override
+                the automatic match; a manual pick needs the same amount and direction. If
+                any row has an error, nothing is marked.
               </div>
               <div className="row" style={{ alignItems: "center" }}>
                 <span className="plain">Files:</span>
@@ -2197,8 +2198,8 @@ function BankReconView({ company, onBack }: ViewProps) {
                 ))}
                 {importFiles && importFiles.files.length === 0 && (
                   <span className="state-msg" style={{ marginTop: 0 }}>
-                    No .csv or .xlsx files in the imports folder. Put a .csv or .xlsx file in
-                    the folder shown above.
+                    No .csv, .xlsx, .ofx or .qif files in the imports folder. Put a
+                    statement file in the folder shown above.
                   </span>
                 )}
                 <button onClick={() => void refreshStatementFiles()} disabled={stmtBusy}>

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { voucherNoText, voucherTitle, type Company, type VoucherDetail } from "../api";
 import { Screen, useGlobalKeys } from "../components";
 import { formatDate, formatPaise } from "../format";
@@ -53,8 +53,25 @@ export default function VoucherPrintView({
     [onBack]
   );
 
+  const [asCheque, setAsCheque] = useState(false);
   const cur = company.currency;
   const title = voucherDocTitle(voucher.voucher_type);
+  const isCheque = voucher.voucher_type === "payment" && voucher.instrument_type === "cheque";
+  const payee =
+    voucher.party_name ||
+    voucher.entries
+      .filter((e) => e.amount > 0)
+      .map((e) => e.ledger_name)
+      .join(", ") ||
+    "—";
+  const bank =
+    voucher.entries.find((e) => e.amount < 0 && /bank/i.test(e.group_name))?.ledger_name ||
+    voucher.entries
+      .filter((e) => e.amount < 0)
+      .map((e) => e.ledger_name)
+      .join(", ") ||
+    "Bank";
+  const chequeDate = formatDate(voucher.instrument_date || voucher.date);
   const instrument = voucher.instrument_type
     ? `${instrumentLabel(voucher.instrument_type)}${
         voucher.instrument_no ? ` #${voucher.instrument_no}` : ""
@@ -70,11 +87,37 @@ export default function VoucherPrintView({
   return (
     <Screen title={title} hints={[{ key: "Esc", label: "Back" }]}>
       <div className="doc-head no-print">
-        <button className="primary" onClick={() => window.print()}>
+        {isCheque && (
+          <button onClick={() => setAsCheque((v) => !v)}>
+            {asCheque ? "Back to Voucher" : "Cheque Print"}
+          </button>
+        )}
+        <button className={isCheque && !asCheque ? "" : "primary"} onClick={() => window.print()}>
           Print / PDF
         </button>
         <button onClick={onBack}>Back (Esc)</button>
       </div>
+      {asCheque && isCheque ? (
+        <div className="invoice-print">
+          <div className="cheque-print">
+            <div className="cheque-cross">A/c Payee Only</div>
+            <div className="cheque-date">Date: {chequeDate}</div>
+            <div className="cheque-pay">
+              Pay <b>{payee}</b> or order
+            </div>
+            <div className="cheque-words">{amountInWords(voucher.total)}</div>
+            <div className="cheque-row">
+              <div className="cheque-bank">{bank}</div>
+              <div className="cheque-amount">{formatPaise(voucher.total, cur)}</div>
+            </div>
+            <div className="cheque-sign">
+              For {company.name}
+              <div className="inv-sign-line">Authorised Signatory</div>
+            </div>
+            <div className="cheque-no">Cheque No. {voucher.instrument_no || "—"}</div>
+          </div>
+        </div>
+      ) : (
       <div className="invoice-print">
         <div className="inv-head">
           <div>
@@ -149,6 +192,7 @@ export default function VoucherPrintView({
           <div className="inv-sign-line">Authorised Signatory</div>
         </div>
       </div>
+      )}
     </Screen>
   );
 }

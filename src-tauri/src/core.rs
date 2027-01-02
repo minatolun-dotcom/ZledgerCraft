@@ -6578,7 +6578,10 @@ pub fn list_import_files(imports_dir: &Path) -> Result<Vec<String>, String> {
         let lower = name.to_ascii_lowercase();
         let stem = lower
             .strip_suffix(".csv")
-            .or_else(|| lower.strip_suffix(".xlsx"));
+            .or_else(|| lower.strip_suffix(".xlsx"))
+            .or_else(|| lower.strip_suffix(".ofx"))
+            .or_else(|| lower.strip_suffix(".qfx"))
+            .or_else(|| lower.strip_suffix(".qif"));
         if let Some(stem) = stem {
             if valid_file_stem(stem) {
                 out.push(name);
@@ -6592,7 +6595,13 @@ pub fn list_import_files(imports_dir: &Path) -> Result<Vec<String>, String> {
 fn import_file_path(imports_dir: &Path, file_name: &str) -> Result<std::path::PathBuf, String> {
     let name = file_name.trim();
     let lower = name.to_ascii_lowercase();
-    let stem = match lower.strip_suffix(".csv").or_else(|| lower.strip_suffix(".xlsx")) {
+    let stem = match lower
+        .strip_suffix(".csv")
+        .or_else(|| lower.strip_suffix(".xlsx"))
+        .or_else(|| lower.strip_suffix(".ofx"))
+        .or_else(|| lower.strip_suffix(".qfx"))
+        .or_else(|| lower.strip_suffix(".qif"))
+    {
         Some(s) => s,
         None => return Err("Invalid file name.".into()),
     };
@@ -7345,6 +7354,290 @@ fn parse_statement_date(s: &str) -> Result<String, String> {
     Err("Enter a valid date (YYYY-MM-DD or DD/MM/YYYY).".into())
 }
 
+/// Split a signed amount like "-1,234.50" into paise. None when it is not a number.
+fn parse_signed_amount(s: &str) -> Option<i64> {
+    let t = s.trim().replace(',', "");
+    if t.is_empty() {
+        return None;
+    }
+    let neg = t.starts_with('-');
+    let digits = t.trim_start_matches(['-', '+']);
+    let mut parts = digits.split('.');
+    let whole = parts.next().unwrap_or("");
+    let frac = parts.next().unwrap_or("");
+    if parts.next().is_some()
+        || whole.is_empty()
+        || !whole.chars().all(|c| c.is_ascii_digit())
+        || !frac.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let w: i64 = whole.parse().ok()?;
+    let two: String = format!("{:0<2}", &frac[..frac.len().min(2)]);
+    let p: i64 = two.parse().ok()?;
+    let total = w.checked_mul(100)?.checked_add(p)?;
+    Some(if neg { -total } else { total })
+}
+
+/// One statement row in the same shape as a CSV row: date, description,
+/// reference, withdrawal, deposit.
+fn statement_row(
+    date: String,
+    description: String,
+    reference: String,
+    amount: &str,
+) -> Vec<String> {
+    match parse_signed_amount(amount) {
+        Some(p) if p < 0 => vec![
+            date,
+            description,
+            reference,
+            format!("{}.{:02}", (-p) / 100, (-p) % 100),
+            String::new(),
+        ],
+        Some(p) if p > 0 => vec![
+            date,
+            description,
+            reference,
+            String::new(),
+            format!("{}.{:02}", p / 100, p % 100),
+        ],
+        Some(_) => vec![date, description, reference, String::new(), String::new()],
+        None => vec![
+            date,
+            description,
+            reference,
+            amount.trim().to_string(),
+            String::new(),
+        ],
+    }
+}
+
+fn ofx_tag_text(block: &str, tag: &str) -> Option<String> {
+    let lower = block.to_ascii_lowercase();
+    let open = format!("<{}>", tag);
+    let start = lower.find(&open)? + open.len();
+    let rest = &block[start..];
+    let end = rest.find('<').unwrap_or(rest.len());
+    let v = rest[..end].trim();
+    if v.is_empty() {
+        None
+    } else {
+        Some(v.to_string())
+    }
+}
+
+fn ofx_statement_date(s: &str) -> String {
+    let digits: String = s.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.len() >= 8 {
+        let iso = format!("{}-{}-{}", &digits[0..4], &digits[4..6], &digits[6..8]);
+        if valid_date(&iso) {
+            return iso;
+        }
+    }
+    s.trim().to_string()
+}
+
+/// Parse the `<STMTTRN>` blocks of an OFX 1.x (SGML) or 2.x (XML) bank download.
+fn parse_ofx_statement(text: &str) -> Vec<Vec<String>> {
+    let lower = text.to_ascii_lowercase();
+    let mut rows = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<stmttrn>") {
+        let start = pos + rel + "<stmttrn>".len();
+        let end = match lower[start..].find("</stmttrn>") {
+            Some(e) => start + e,
+            None => break,
+        };
+        let block = &text[start..end];
+        pos = end + "</stmttrn>".len();
+        let date = ofx_tag_text(block, "dtposted")
+            .map(|s| ofx_statement_date(&s))
+            .unwrap_or_default();
+        let amount = ofx_tag_text(block, "trnamt").unwrap_or_default();
+        let reference = ofx_tag_text(block, "fitid")
+            .or_else(|| ofx_tag_text(block, "checknum"))
+            .unwrap_or_default();
+        let name = ofx_tag_text(block, "name").unwrap_or_default();
+        let memo = ofx_tag_text(block, "memo").unwrap_or_default();
+        let description = if name.is_empty() {
+            memo
+        } else if memo.is_empty() || memo.eq_ignore_ascii_case(&name) {
+            name
+        } else {
+            format!("{} - {}", name, memo)
+        };
+        rows.push(statement_row(date, description, reference, &amount));
+    }
+    rows
+}
+
+/// QIF dates are MM/DD/YYYY (or MM/DD'YY). Other forms stay as they are and
+/// show a date error in the preview.
+fn qif_statement_date(s: &str) -> String {
+    let t = s.trim();
+    if valid_date(t) {
+        return t.to_string();
+    }
+    let cleaned = t.replace('\'', "/").replace('-', "/");
+    let parts: Vec<&str> = cleaned
+        .split('/')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() == 3 {
+        let m: u32 = match parts[0].parse() {
+            Ok(v) => v,
+            Err(_) => return t.to_string(),
+        };
+        let d: u32 = match parts[1].parse() {
+            Ok(v) => v,
+            Err(_) => return t.to_string(),
+        };
+        let ys = parts[2];
+        let y: i64 = if ys.len() == 2 {
+            let yy: i64 = match ys.parse() {
+                Ok(v) => v,
+                Err(_) => return t.to_string(),
+            };
+            if yy < 70 {
+                2000 + yy
+            } else {
+                1900 + yy
+            }
+        } else {
+            match ys.parse() {
+                Ok(v) => v,
+                Err(_) => return t.to_string(),
+            }
+        };
+        let iso = format!("{:04}-{:02}-{:02}", y, m, d);
+        if valid_date(&iso) {
+            return iso;
+        }
+    }
+    t.to_string()
+}
+
+fn qif_row(rec: &[(char, String)]) -> Option<Vec<String>> {
+    if rec.is_empty() {
+        return None;
+    }
+    let mut date = String::new();
+    let mut amount = String::new();
+    let mut payee = String::new();
+    let mut memo = String::new();
+    let mut reference = String::new();
+    for (code, val) in rec {
+        match code {
+            'D' => date = qif_statement_date(val),
+            'T' => amount = val.trim().to_string(),
+            'U' if amount.is_empty() => amount = val.trim().to_string(),
+            'P' => payee = val.trim().to_string(),
+            'M' => memo = val.trim().to_string(),
+            'N' => reference = val.trim().to_string(),
+            _ => {}
+        }
+    }
+    if date.is_empty() && amount.is_empty() && payee.is_empty() && memo.is_empty() {
+        return None;
+    }
+    let description = if payee.is_empty() {
+        memo
+    } else if memo.is_empty() || memo.eq_ignore_ascii_case(&payee) {
+        payee
+    } else {
+        format!("{} - {}", payee, memo)
+    };
+    Some(statement_row(date, description, reference, &amount))
+}
+
+/// Parse the transactions of a QIF bank, cash, card or other-account export.
+/// Category, class, memorized and account list sections are skipped.
+fn parse_qif_statement(text: &str) -> Vec<Vec<String>> {
+    let clean = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut rows = Vec::new();
+    let mut in_txns = false;
+    let mut rec: Vec<(char, String)> = Vec::new();
+    for raw in clean.lines() {
+        let line = raw.trim_end_matches('\r');
+        if let Some(head) = line.strip_prefix('!') {
+            if let Some(row) = qif_row(&rec) {
+                rows.push(row);
+            }
+            rec.clear();
+            let lower = head.trim().to_ascii_lowercase();
+            in_txns = matches!(
+                lower.strip_prefix("type:"),
+                Some("bank") | Some("cash") | Some("ccard") | Some("oth a") | Some("oth l")
+            );
+            continue;
+        }
+        if !in_txns {
+            continue;
+        }
+        if line.trim() == "^" {
+            if let Some(row) = qif_row(&rec) {
+                rows.push(row);
+            }
+            rec.clear();
+            continue;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            continue;
+        }
+        let mut chars = line.chars();
+        if let Some(code) = chars.next() {
+            rec.push((code.to_ascii_uppercase(), chars.as_str().to_string()));
+        }
+    }
+    if let Some(row) = qif_row(&rec) {
+        rows.push(row);
+    }
+    rows
+}
+
+/// Read a bank statement file: CSV or Excel with the 5 columns, OFX/QFX, or QIF.
+fn read_bank_statement_table(
+    imports_dir: &Path,
+    file_name: &str,
+) -> Result<(Vec<String>, Vec<(i64, Vec<String>)>), String> {
+    let path = import_file_path(imports_dir, file_name)?;
+    let lower = file_name.trim().to_ascii_lowercase();
+    let is_ofx = lower.ends_with(".ofx") || lower.ends_with(".qfx");
+    let is_qif = lower.ends_with(".qif");
+    if !is_ofx && !is_qif {
+        return read_csv_table(imports_dir, BANK_STATEMENT_HEADER, None, file_name);
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if meta.len() > 2 * 1024 * 1024 {
+        return Err("Import file is too large (max 2 MB).".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("Cannot read import file: {}", e))?;
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let rows = if is_ofx {
+        parse_ofx_statement(&text)
+    } else {
+        parse_qif_statement(&text)
+    };
+    if rows.is_empty() {
+        return Err(format!(
+            "No transactions found in the {} file.",
+            if is_ofx { "OFX" } else { "QIF" }
+        ));
+    }
+    let data: Vec<(i64, Vec<String>)> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| ((i + 2) as i64, r))
+        .collect();
+    Ok((
+        BANK_STATEMENT_HEADER.iter().map(|s| s.to_string()).collect(),
+        data,
+    ))
+}
+
 pub fn preview_bank_statement(
     conn: &Connection,
     imports_dir: &Path,
@@ -7360,7 +7653,7 @@ pub fn preview_bank_statement(
     if !led.is_bank {
         return Err("Select a bank ledger.".into());
     }
-    let (_header, data) = read_csv_table(imports_dir, BANK_STATEMENT_HEADER, None, file_name)?;
+    let (_header, data) = read_bank_statement_table(imports_dir, file_name)?;
     let file_key = file_name.trim().to_string();
 
     // Statement rows already applied from this same file are not matched again.

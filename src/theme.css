@@ -1694,6 +1694,80 @@ button.small:active:not(:disabled) {
   margin: 12mm;
 }
 
+/* Cheque print view (payment vouchers with a cheque instrument) */
+.cheque-print {
+  position: relative;
+  max-width: 760px;
+  min-height: 280px;
+  padding: 18px 22px;
+  border: 1px dashed #999;
+  background: #fffdf5;
+  color: #000;
+  font-family: Georgia, "Times New Roman", serif;
+}
+.cheque-print .cheque-cross {
+  position: absolute;
+  top: 14px;
+  left: 22px;
+  border: 1px solid #000;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.cheque-print .cheque-date {
+  text-align: right;
+  font-size: 13px;
+  margin-bottom: 22px;
+}
+.cheque-print .cheque-pay {
+  font-size: 15px;
+  margin-bottom: 14px;
+}
+.cheque-print .cheque-words {
+  font-size: 13px;
+  margin-bottom: 18px;
+  max-width: 520px;
+}
+.cheque-print .cheque-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.cheque-print .cheque-bank {
+  font-size: 12px;
+  color: #333;
+}
+.cheque-print .cheque-amount {
+  border: 1px solid #000;
+  padding: 4px 10px;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.cheque-print .cheque-sign {
+  text-align: right;
+  font-size: 12px;
+  margin-top: 28px;
+}
+.cheque-print .cheque-sign .inv-sign-line {
+  border-top: 1px solid #000;
+  padding-top: 3px;
+  margin-top: 26px;
+  display: inline-block;
+  min-width: 170px;
+  text-align: center;
+}
+.cheque-print .cheque-no {
+  position: absolute;
+  bottom: 10px;
+  left: 22px;
+  font-size: 11px;
+  color: #333;
+}
+
 @media print {
   html,
   body {
@@ -1769,6 +1843,13 @@ button.small:active:not(:disabled) {
   }
   .invoice-print .inv-title {
     color: #000;
+  }
+  .cheque-print {
+    border: none;
+    background: #fff;
+    max-width: none;
+    min-height: 0;
+    padding: 8mm 6mm;
   }
   .invoice-print table.grid th {
     background: #eee;

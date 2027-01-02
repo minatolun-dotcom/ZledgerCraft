@@ -7,7 +7,7 @@ reports. The UI uses the
 locked **Bazaar Bold** design: cream paper, peacock teal, marigold, vermilion,
 ink borders and folder tabs. See `docs/UI_DESIGN_BAZAAR_BOLD.md`.
 
-Version 2.26.0. Clean-room build: own code and assets; no TallyPrime code, data
+Version 2.27.0. Clean-room build: own code and assets; no TallyPrime code, data
 or images are used or bundled. License: MIT (see `LICENSE`).
 
 ## Download
@@ -40,14 +40,14 @@ setup is in progress; see `docs/CODE_SIGNING.md`.
 Built AppImage (Linux x86_64):
 
 ```bash
-chmod +x ZledgerCraft_2.26.0_amd64.AppImage
-./ZledgerCraft_2.26.0_amd64.AppImage
+chmod +x ZledgerCraft_2.27.0_amd64.AppImage
+./ZledgerCraft_2.27.0_amd64.AppImage
 ```
 
 If FUSE is not available on your machine, run:
 
 ```bash
-./ZledgerCraft_2.26.0_amd64.AppImage --appimage-extract-and-run
+./ZledgerCraft_2.27.0_amd64.AppImage --appimage-extract-and-run
 ```
 
 Data is stored in `~/.local/share/com.zledgercraft.app/zledgercraft.db`.
@@ -405,7 +405,7 @@ Backups go to `~/.local/share/com.zledgercraft.app/backups/`, CSV exports to
 
 ## Scope and known limits
 
-Out of scope for 2.26.0: OFX/QIF statement import, cheque printing,
+Out of scope for 2.27.0: live bank feeds, cheque printing,
 interest invoices, compounding, penal rates, scheduled interest posting,
 reversing posted interest, auto bank
 feeds, Tally XML import, `.xls` (old Excel) import, a custom print format editor,
@@ -503,7 +503,7 @@ Fresh release check (tests, frontend build, AppImage and sha256):
 ./scripts/independent_check.sh
 ```
 
-Release: push a tag `v*` (for example `v2.26.0`). The GitHub workflow builds
+Release: push a tag `v*` (for example `v2.27.0`). The GitHub workflow builds
 both bundles and a `release` job creates the GitHub Release with the AppImage,
 the Windows installer and a `SHA256SUMS` file. The update check in the app
 reads that release.
@@ -645,6 +645,16 @@ days 0).
   browser.
 - LAN browser clients can run the check, but the install works only in the
   host desktop window.
+
+## OFX/QIF import and cheque printing (2.27.0)
+
+- Bank reconciliation **Import Statement** reads `.ofx`, `.qfx` and
+  `.qif` bank files as well as `.csv` and `.xlsx`. The preview, matching
+  and apply steps are the same.
+- A payment voucher with instrument type **Cheque** has a **Cheque Print**
+  button on its print screen. It shows a simple cheque sheet with date,
+  payee, amount in words, amount box, bank name, cheque number and
+  signatory.
 
 ## LAN clients and remote sign-out (2.26.0)
 
